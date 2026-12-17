@@ -1,0 +1,3 @@
+route_id,direction_id,direction,direction_destination
+Blue,0,West,Bowdoin
+Blue,1,East,Wonderland

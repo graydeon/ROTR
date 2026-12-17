@@ -12,6 +12,10 @@ requires-python = ">=3.10"
 authors = [{ name = "Gray d'Éon" }]
 classifiers = ["Programming Language :: Python :: 3", "Topic :: Scientific/Engineering"]
 
+[project.optional-dependencies]
+# Parquet reader for the subway files. pyarrow, not duckdb: the adapter only reads columns, it needs no query engine.
+subway = ["pyarrow"]
+
 [project.urls]
 Homepage = "https://github.com/graydeon/rotr"
 
