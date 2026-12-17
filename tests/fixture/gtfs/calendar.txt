@@ -1,0 +1,2 @@
+service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date
+BUS20264-hbs46sw1-Weekday-02,1,1,1,1,0,0,0,20261112,20261210

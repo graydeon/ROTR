@@ -1,0 +1,3 @@
+route_id,direction_id,direction,direction_destination
+743,0,Outbound,Chelsea Station
+743,1,Inbound,South Station

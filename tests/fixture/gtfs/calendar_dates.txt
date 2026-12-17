@@ -1,0 +1,2 @@
+service_id,date,exception_type,holiday_name
+BUS20264-hbs46sw1-Weekday-02,20261126,2,Thanksgiving Day
