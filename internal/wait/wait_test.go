@@ -91,6 +91,28 @@ func TestMissingDepartureIsUnknown(t *testing.T) {
 	}
 }
 
+// Shifting route 120 one minute later adds a minute to each of the ten hand-worked connections
+// onto it: 8290 s at offset 0, 8890 s at offset 1. Its gap is 30 minutes.
+func TestShiftOrientHeights(t *testing.T) {
+	tt, err := ReadTimetables([]string{"testdata/gtfs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := NewCalc(tt, Default)
+	x := NewShift(c.Routes.ID([]byte("120")))
+	c.Shifts = append(c.Shifts, x)
+	if err := Run(c, []string{"testdata/orient-heights.tsv"}); err != nil {
+		t.Fatal(err)
+	}
+	if g := x.Gap(); g != 30 {
+		t.Errorf("gap %d min, want 30", g)
+	}
+	onto, off, n, _, lost := x.Sums(30)
+	if n != 10 || lost != 0 || onto[0] != 8290 || onto[1] != 8890 || off[0] != 0 {
+		t.Errorf("onto %v (n %d, lost %d), off at 0 %d; want 8290, 8890, n 10", onto[:2], n, lost, off[0])
+	}
+}
+
 func run(t *testing.T) (*Calc, []byte) {
 	tt, err := ReadTimetables([]string{"testdata/gtfs"})
 	if err != nil {

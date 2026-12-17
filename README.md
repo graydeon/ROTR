@@ -141,6 +141,8 @@ Same-route pairs are not transfers; two branches (`Green-B`, `Green-D`) are diff
 
 Settings: `-walk-speed`, `-walk-min`, `-slack`, `-radius`, `-max-wait`, `-frequent` (the gap that counts as every 15 minutes or more), `-min-station`.
 
+Experiment: `-shift 23,32,9` also moves each listed route (both directions) later by 0 to its median gap, one minute at a time, and reports the scheduled station-transfer waits onto and off it at each offset. Only connections that exist at every offset are summed.
+
 **November 2026, station transfers, measured** (minutes):
 
 | | Connections | Scheduled | Actual | Difference | Missed | Stranded |

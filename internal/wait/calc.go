@@ -28,6 +28,7 @@ type Totals struct {
 	Unknown                 [2]int64            // a departure the rider might have caught is missing from the log
 	Gap                     [2]map[int32]*Check // by departing route
 	Stations                map[int32]*Group    // station tier, measured only, by station
+	Shifts                  []*Shift            // experiments to run alongside, if any
 }
 
 func (t *Totals) init() {
@@ -189,6 +190,9 @@ func (c *Calc) Day(lines []Line, ntrips int) {
 		for _, cd := range cands {
 			c.connect(f, sa, cd, sched, act, lines)
 		}
+	}
+	for _, x := range c.Shifts {
+		x.day(c, lines, firstPos, sched, at)
 	}
 }
 
