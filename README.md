@@ -9,7 +9,7 @@ Status: 0.1.0 reads Boston's bus history into a common event log. The wait calcu
 ## Install
 
 ```
-pip install git+https://github.com/graydeon/rotr
+pip install rotr
 ```
 
 Python 3.10 or later. No other dependencies.
