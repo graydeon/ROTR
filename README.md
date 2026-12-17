@@ -4,7 +4,7 @@ Route Offset Transfer Retimer.
 
 Takes a transit network's published timetable and its recorded delays, slides whole routes a few minutes earlier or later, and cuts the time riders wait at transfers. No vehicles are added and no frequencies change.
 
-Status: reads Boston's bus and subway history into a common event log. The wait calculator is in progress; the optimizer comes later.
+Status: reads Boston's bus and subway history into a common event log, and measures how long riders wait at transfers. The optimizer comes later.
 
 ## Install
 
@@ -110,6 +110,56 @@ lines written       1476852  (measured 1139225, missing 337627; 227630 without a
 - On most days 74 to 88% of timetable stop visits are measured. On 1 November and from 7 to 15 November it is 50 to 59%: most Green Line trips those days carry ADDED ids.
 - LAMP's dictionary says `parent_station` is a station name. In the files it is the station id (`place-pktrm`).
 
+## Waits at transfers
+
+`rotr-wait` (Go) reads the timetables and the event logs and reports minutes waited at transfers. Build it with Go 1.27 or later:
+
+```
+go build ./cmd/rotr-wait
+rotr-wait -gtfs 20261027.zip -gtfs 20261102.zip ... events-2026-11.tsv.gz subway-2026-11.tsv.gz
+```
+
+Give every timetable in force during the period (for stops and `transfers.txt`). Scheduled and actual times come from the logs. November 2026 takes 20 seconds.
+
+**Which stop pairs are transfers**, in two tiers reported apart:
+
+1. Station transfers: stops under one parent station, and stop pairs in `transfers.txt` (not type 3).
+2. Street transfers: stops of different routes within 250 m, reduced by a corridor rule. For each pair of route patterns (the longest trip of each route and direction that day), the stops of one with a stop of the other nearby form runs. A run of three or more stops keeps its first and last stop; a run of one or two keeps its closest pair. Most bus times on the street are estimated between timing stops, so this tier is the weaker one.
+
+Same-route pairs are not transfers; two branches (`Green-B`, `Green-D`) are different routes.
+
+**The wait at one connection.** A connection is a scheduled arrival of one route, paired with each other route and direction leaving a linked stop. Ready time = arrival + walk + 30 s slack. Walk is the timetable's `min_transfer_time`, else the distance at 1.2 m/s, at least 60 s. The wait is the next departure at or after ready time, minus ready time. It is computed from scheduled times and again from actual times for the same connection.
+
+- Bus history at mid-route stops records a departure only; it is used as the arrival. This errs toward more missed connections.
+- A vehicle at its trip's first stop is not arriving; at its last stop it is not leaving.
+- Actual departures include trains with no timetable trip (`ADDED-`): they are real trains.
+- A connection is measured only if the feeding vehicle was observed, and if every scheduled departure of the other route at that stop, from 30 minutes before the promised one up to the vehicle caught, was observed. Otherwise the rider might have caught a vehicle the log does not show, so the connection is counted as not measured. No result uses a line marked `missing`.
+- Missed: the promised vehicle left before the rider was ready, so the rider ends up on a later one.
+- Stranded: no later vehicle that service day. Counted apart, not averaged in.
+- A scheduled wait over 60 minutes is not counted as a connection (it is a route that is not running yet, or a peak-only route at midday).
+- Results that touch an estimated time are kept apart from fully measured ones. Every connection counts the same; there is no ridership weighting.
+
+Settings: `-walk-speed`, `-walk-min`, `-slack`, `-radius`, `-max-wait`, `-frequent` (the gap that counts as every 15 minutes or more), `-min-station`.
+
+**November 2026, station transfers, measured** (minutes):
+
+| | Connections | Scheduled | Actual | Difference | Missed | Stranded |
+|---|---|---|---|---|---|---|
+| All | 4,423,738 | 13.28 | 14.17 | +0.89 | 14.2% | 7,005 |
+| Onto routes every 15 min or more | 2,820,820 | 18.14 (p90 38.50) | 19.02 (p90 40.15) | +0.88 | 8.7% | 6,360 |
+
+Street transfers, mostly estimated: 6,146,186 connections touching an estimated time, 15.31 scheduled, 16.39 actual (+1.08); 2,145,200 fully measured, 13.63 and 14.66 (+1.03).
+
+Most waiting, station transfers (connection-hours in November): Nubian, Forest Hills, Malden Center, Sullivan Square, Ruggles, Wellington, Jackson Square, Quincy Center, Ashmont, Harvard.
+
+Checks:
+
+- For connections onto a route, the average scheduled wait should be half the gap between departures it falls in. Station tier: ratio 0.993 onto rail, 0.999 onto bus. In aggregate, no timed coordination shows up.
+- `go test ./...` works one hour at Orient Heights by hand (Blue Line onto route 120, 10:00 to 11:00 on 4 November: 9 measured connections, 3 missed) and checks that a missing departure makes a connection unknown, not long.
+- Same input, same output: two runs, and runs with the logs in either order, are identical to the byte.
+
+Coverage: 6,991,487 scheduled station connections. 886,344 have an unobserved feeding vehicle and 1,316,729 a missing departure that might have come first. The connections left out lean toward short waits: the measured set's average scheduled wait is 13.28 min, against 11.99 for every scheduled connection.
+
 ## Event log
 
 Tab separated, one header line, one line per vehicle at a stop. `.gz` output is compressed.
@@ -132,6 +182,7 @@ Tab separated, one header line, one line per vehicle at a stop. `.gz` output is 
 
 ```
 python -m unittest discover tests
+go test ./...
 ```
 
 Runs on one real day of one route (Silver Line SL3, 2026-11-12) and checks that times keep increasing past midnight, that every matched line has the scheduled time Boston recorded for that trip and stop, that an unobserved trip still appears, and that a made-up trip is flagged rather than matched.
