@@ -1,0 +1,301 @@
+// Package wait measures how long riders wait at transfers, from the timetable and the event logs.
+//
+// A connection is a scheduled arrival of one route at a stop, paired with each other route
+// (and direction) that leaves from a linked stop. Ready time = arrival + walk + slack. The wait
+// is the next departure at or after ready time, minus ready time: from scheduled times, and
+// again from actual times. Every connection counts the same.
+package wait
+
+import (
+	"math"
+	"sort"
+)
+
+// Settings are the plain knobs of the calculation.
+type Settings struct {
+	WalkSpeed float64 // metres per second, for stop pairs without min_transfer_time
+	WalkMin   int32   // seconds, the least walk between two stops
+	Slack     int32   // seconds added to every walk
+	Radius    float64 // metres, for street transfers
+	MaxWait   int32   // seconds: a scheduled wait longer than this is not a connection
+	Frequent  int32   // seconds: a scheduled gap at or above this is "every 15 minutes or more"
+	Lookback  int32   // seconds: scheduled departures this long before the promised one must be observed too
+}
+
+var Default = Settings{WalkSpeed: 1.2, WalkMin: 60, Slack: 30, Radius: 250, MaxWait: 3600, Frequent: 900, Lookback: 1800}
+
+// Tiers of transfer.
+const (
+	Station = iota // stops under one parent station, or listed in transfers.txt
+	Street         // stops of different routes within Radius, reduced by the corridor rule
+)
+
+type link struct {
+	to   int32
+	walk int32
+}
+
+type rd struct {
+	route int32
+	dir   int8
+}
+
+type rds struct {
+	rd
+	stop int32
+}
+
+type slink struct {
+	rd
+	to   int32
+	walk int32
+}
+
+type dep struct{ t, line int32 }
+
+// Calc accumulates waits over service days.
+type Calc struct {
+	S              Settings
+	Routes, StopNs *Names
+	stops          []*Stop // by interned stop id; nil when not in stops.txt
+	station        []int32 // stop id -> id of its station (itself when it has no parent)
+	links          map[int32][]link
+	near           map[int32][]link // street neighbours within Radius, walk filled in
+	minTime        map[[2]int32]int32
+	routeType      map[string]string
+	Totals
+}
+
+// NewCalc builds the station links from the timetable.
+func NewCalc(tt *Timetable, s Settings) *Calc {
+	c := &Calc{S: s, Routes: NewNames(), StopNs: NewNames(), links: map[int32][]link{}, near: map[int32][]link{}, minTime: map[[2]int32]int32{}, routeType: tt.RouteType}
+	c.Totals.init()
+	for _, id := range tt.Order {
+		c.StopNs.ID([]byte(id))
+		c.stops = append(c.stops, tt.Stops[id])
+	}
+	for _, id := range tt.Order {
+		c.station = append(c.station, c.stationOf(id))
+	}
+	never := map[[2]int32]bool{}
+	for _, t := range tt.Transfers {
+		a, ok1 := c.StopNs.Lookup(t.From)
+		b, ok2 := c.StopNs.Lookup(t.To)
+		if !ok1 || !ok2 {
+			continue
+		}
+		switch {
+		case t.Type == 3:
+			never[[2]int32{a, b}] = true
+		case t.Type <= 2 && t.MinTime >= 0:
+			c.minTime[[2]int32{a, b}] = int32(t.MinTime)
+		}
+	}
+	pair := map[[2]int32]bool{}
+	add := func(a, b int32) {
+		if never[[2]int32{a, b}] || pair[[2]int32{a, b}] {
+			return
+		}
+		pair[[2]int32{a, b}] = true
+		c.links[a] = append(c.links[a], link{b, c.walk(a, b)})
+	}
+	byStation := map[string][]int32{}
+	for i, id := range tt.Order {
+		if s := tt.Stops[id]; s.Parent != "" {
+			byStation[s.Parent] = append(byStation[s.Parent], int32(i))
+		}
+	}
+	for _, id := range tt.Order { // in file order, so links are built the same way every run
+		s := tt.Stops[id]
+		if s.Parent == "" {
+			continue
+		}
+		a, _ := c.StopNs.Lookup(id)
+		for _, b := range byStation[s.Parent] {
+			add(a, b)
+		}
+	}
+	for _, t := range tt.Transfers {
+		a, ok1 := c.StopNs.Lookup(t.From)
+		b, ok2 := c.StopNs.Lookup(t.To)
+		if ok1 && ok2 && t.Type <= 2 {
+			add(a, b)
+		}
+	}
+	c.neighbours()
+	return c
+}
+
+func (c *Calc) stationOf(id string) int32 {
+	s := c.stopByID(id)
+	if s != nil && s.Parent != "" {
+		if p, ok := c.StopNs.Lookup(s.Parent); ok {
+			return p
+		}
+	}
+	v, _ := c.StopNs.Lookup(id)
+	return v
+}
+
+func (c *Calc) stopByID(id string) *Stop {
+	if v, ok := c.StopNs.Lookup(id); ok && int(v) < len(c.stops) {
+		return c.stops[v]
+	}
+	return nil
+}
+
+func (c *Calc) stop(id int32) *Stop {
+	if int(id) < len(c.stops) {
+		return c.stops[id]
+	}
+	return nil
+}
+
+// Metres between two stops, or +Inf without positions.
+func (c *Calc) dist(a, b int32) float64 {
+	sa, sb := c.stop(a), c.stop(b)
+	if sa == nil || sb == nil || !sa.HasPos || !sb.HasPos {
+		return math.Inf(1)
+	}
+	const r = 6371000
+	la := (sa.Lat + sb.Lat) / 2 * math.Pi / 180
+	dx := (sb.Lon - sa.Lon) * math.Pi / 180 * math.Cos(la)
+	dy := (sb.Lat - sa.Lat) * math.Pi / 180
+	return r * math.Sqrt(dx*dx+dy*dy)
+}
+
+// walk: min_transfer_time when the timetable gives it, else distance at WalkSpeed, at least WalkMin.
+func (c *Calc) walk(a, b int32) int32 {
+	if v, ok := c.minTime[[2]int32{a, b}]; ok {
+		return v
+	}
+	d := c.dist(a, b)
+	if math.IsInf(d, 1) {
+		return c.S.WalkMin
+	}
+	return max(c.S.WalkMin, int32(math.Round(d/c.S.WalkSpeed)))
+}
+
+// neighbours finds, for every boarding stop with a position, the stops within Radius (itself included).
+func (c *Calc) neighbours() {
+	cell := func(s *Stop) [2]int { return [2]int{int(math.Floor(s.Lat * 400)), int(math.Floor(s.Lon * 300))} } // about 280 m by 250 m
+	grid := map[[2]int][]int32{}
+	for i, s := range c.stops {
+		if s != nil && s.HasPos {
+			grid[cell(s)] = append(grid[cell(s)], int32(i))
+		}
+	}
+	for i, s := range c.stops {
+		if s == nil || !s.HasPos {
+			continue
+		}
+		g := cell(s)
+		for dx := -1; dx <= 1; dx++ {
+			for dy := -1; dy <= 1; dy++ {
+				for _, j := range grid[[2]int{g[0] + dx, g[1] + dy}] {
+					if c.dist(int32(i), j) <= c.S.Radius {
+						c.near[int32(i)] = append(c.near[int32(i)], link{j, c.walk(int32(i), j)})
+					}
+				}
+			}
+		}
+		sort.Slice(c.near[int32(i)], func(a, b int) bool { return c.near[int32(i)][a].to < c.near[int32(i)][b].to })
+	}
+}
+
+func (c *Calc) isStationLink(a, b int32) bool {
+	for _, l := range c.links[a] {
+		if l.to == b {
+			return true
+		}
+	}
+	return false
+}
+
+// streetLinks applies the corridor rule to the day's longest stop pattern of every route and direction.
+// For each pair of patterns (A arriving, B leaving), the stops of A with a stop of B within Radius
+// form runs along A. A run of three or more stops keeps its first and last stop; a run of one or
+// two keeps its closest pair. Pairs that are station links are left to the station tier.
+func (c *Calc) streetLinks(patterns map[rd][]int32) map[rds][]slink {
+	keys := make([]rd, 0, len(patterns))
+	for k := range patterns {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		return keys[i].route < keys[j].route || keys[i].route == keys[j].route && keys[i].dir < keys[j].dir
+	})
+	on := map[int32][]rd{} // stop -> patterns through it
+	for _, k := range keys {
+		for _, s := range patterns[k] {
+			on[s] = append(on[s], k)
+		}
+	}
+	out := map[rds][]slink{}
+	type hit struct {
+		to   int32
+		d    float64
+		walk int32
+	}
+	for _, a := range keys {
+		pa := patterns[a]
+		best := map[rd][]hit{} // per B: nearest B stop for each index of A, or to = -1
+		for i, s := range pa {
+			for _, n := range c.near[s] {
+				for _, b := range on[n.to] {
+					if b.route == a.route {
+						continue
+					}
+					h := best[b]
+					if h == nil {
+						h = make([]hit, len(pa))
+						for k := range h {
+							h[k].to = -1
+						}
+						best[b] = h
+					}
+					if d := c.dist(s, n.to); h[i].to < 0 || d < h[i].d || d == h[i].d && n.to < h[i].to {
+						h[i] = hit{n.to, d, n.walk}
+					}
+				}
+			}
+		}
+		for b, h := range best {
+			keep := func(i int) {
+				if !c.isStationLink(pa[i], h[i].to) {
+					k := rds{a, pa[i]}
+					out[k] = append(out[k], slink{b, h[i].to, h[i].walk})
+				}
+			}
+			for i := 0; i < len(h); {
+				if h[i].to < 0 {
+					i++
+					continue
+				}
+				j := i
+				for j < len(h) && h[j].to >= 0 {
+					j++
+				}
+				if j-i >= 3 {
+					keep(i)
+					keep(j - 1)
+				} else {
+					k := i
+					for x := i + 1; x < j; x++ {
+						if h[x].d < h[k].d {
+							k = x
+						}
+					}
+					keep(k)
+				}
+				i = j
+			}
+		}
+	}
+	for k := range out { // map order must not leak into results
+		sort.Slice(out[k], func(i, j int) bool {
+			x, y := out[k][i], out[k][j]
+			return x.route < y.route || x.route == y.route && (x.dir < y.dir || x.dir == y.dir && x.to < y.to)
+		})
+	}
+	return out
+}
