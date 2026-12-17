@@ -32,7 +32,7 @@ const (
 
 type link struct {
 	to   int32
-	walk int32
+	walk int32 // seconds from arrival to ready: walk plus slack, or the timetable's min_transfer_time
 }
 
 type rd struct {
@@ -62,13 +62,14 @@ type Calc struct {
 	links          map[int32][]link
 	near           map[int32][]link // street neighbours within Radius, walk filled in
 	minTime        map[[2]int32]int32
+	minWalk        map[[2]int32]int32
 	routeType      map[string]string
 	Totals
 }
 
 // NewCalc builds the station links from the timetable.
 func NewCalc(tt *Timetable, s Settings) *Calc {
-	c := &Calc{S: s, Routes: NewNames(), StopNs: NewNames(), links: map[int32][]link{}, near: map[int32][]link{}, minTime: map[[2]int32]int32{}, routeType: tt.RouteType}
+	c := &Calc{S: s, Routes: NewNames(), StopNs: NewNames(), links: map[int32][]link{}, near: map[int32][]link{}, minTime: map[[2]int32]int32{}, minWalk: map[[2]int32]int32{}, routeType: tt.RouteType}
 	c.Totals.init()
 	for _, id := range tt.Order {
 		c.StopNs.ID([]byte(id))
@@ -87,8 +88,13 @@ func NewCalc(tt *Timetable, s Settings) *Calc {
 		switch {
 		case t.Type == 3:
 			never[[2]int32{a, b}] = true
-		case t.Type <= 2 && t.MinTime >= 0:
-			c.minTime[[2]int32{a, b}] = int32(t.MinTime)
+		case t.Type <= 2:
+			if t.MinTime >= 0 {
+				c.minTime[[2]int32{a, b}] = int32(t.MinTime)
+			}
+			if t.MinWalk >= 0 {
+				c.minWalk[[2]int32{a, b}] = int32(t.MinWalk)
+			}
 		}
 	}
 	pair := map[[2]int32]bool{}
@@ -164,16 +170,21 @@ func (c *Calc) dist(a, b int32) float64 {
 	return r * math.Sqrt(dx*dx+dy*dy)
 }
 
-// walk: min_transfer_time when the timetable gives it, else distance at WalkSpeed, at least WalkMin.
+// walk is the time from arrival to ready. MBTA's min_transfer_time is min_walk_time plus its own
+// suggested buffer, so slack is added only to a walk: min_walk_time + slack when the timetable gives
+// it, else min_transfer_time alone, else the distance at WalkSpeed (at least WalkMin) + slack.
 func (c *Calc) walk(a, b int32) int32 {
+	if v, ok := c.minWalk[[2]int32{a, b}]; ok {
+		return v + c.S.Slack
+	}
 	if v, ok := c.minTime[[2]int32{a, b}]; ok {
 		return v
 	}
 	d := c.dist(a, b)
 	if math.IsInf(d, 1) {
-		return c.S.WalkMin
+		return c.S.WalkMin + c.S.Slack
 	}
-	return max(c.S.WalkMin, int32(math.Round(d/c.S.WalkSpeed)))
+	return max(c.S.WalkMin, int32(math.Round(d/c.S.WalkSpeed))) + c.S.Slack
 }
 
 // neighbours finds, for every boarding stop with a position, the stops within Radius (itself included).

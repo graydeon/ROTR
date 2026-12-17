@@ -10,38 +10,38 @@ import (
 // Orient Heights, 2026-11-04, 10:00 to 11:00: Blue Line trains toward Bowdoin arriving
 // at stop 70051, onto route 120 leaving stop 5880 toward Maverick. The lines are cut
 // from the November logs (testdata/orient-heights.tsv); the timetable rows from the
-// feed in force (testdata/gtfs). transfers.txt gives 149 s from 70051 to 5880, plus
-// 30 s slack: ready = arrival + 179.
+// feed in force (testdata/gtfs). transfers.txt gives min_walk_time 29 s from 70051 to 5880
+// (its min_transfer_time of 149 s adds a 120 s buffer), plus 30 s slack: ready = arrival + 59.
 //
 // Route 120 departures at 5880, scheduled (actual): 36000 (36013), 37800 (37936),
 // 39600 (39615), 41400 (41445), 43200 (43445). The gap is 1800 s everywhere, so every
 // connection is onto a route running every 15 minutes or more.
 //
 //	Blue trip  sched  ready  promised  wait | actual  ready  caught  wait | promised left  missed
-//	78879126   36180  36359  37800     1441 | 36408   36587  37936   1349 | 37936
-//	78879128   36540  36719  37800     1081 | 37084   37263  37936    673 | 37936
-//	78879130   36900  37079  37800      721 | 37361   37540  37936    396 | 37936
-//	78879132   37200  37379  37800      421 | not observed (line missing)
-//	78879140   37560  37739  37800       61 | 37850   38029  39615   1586 | 37936 < 38029  yes
-//	78879148   37980  38159  39600     1441 | 38760   38939  39615    676 | 39615
-//	78879156   38340  38519  39600     1081 | 39182   39361  39615    254 | 39615
-//	78879164   38760  38939  39600      661 | 39507   39686  41445   1759 | 39615 < 39686  yes
-//	78879117   39120  39299  39600      301 | 39851   40030  41445   1415 | 39615 < 40030  yes
-//	78879113   39540  39719  41400     1681 | 40181   40360  41445   1085 | 41445
+//	78879126   36180  36239  37800     1561 | 36408   36467  37936   1469 | 37936
+//	78879128   36540  36599  37800     1201 | 37084   37143  37936    793 | 37936
+//	78879130   36900  36959  37800      841 | 37361   37420  37936    516 | 37936
+//	78879132   37200  37259  37800      541 | not observed (line missing)
+//	78879140   37560  37619  37800      181 | 37850   37909  37936     27 | 37936
+//	78879148   37980  38039  39600     1561 | 38760   38819  39615    796 | 39615
+//	78879156   38340  38399  39600     1201 | 39182   39241  39615    374 | 39615
+//	78879164   38760  38819  39600      781 | 39507   39566  39615     49 | 39615
+//	78879117   39120  39179  39600      421 | 39851   39910  41445   1535 | 39615 < 39910  yes
+//	78879113   39540  39599  39600        1 | 40181   40240  41445   1205 | 39615 < 40240  yes
 //
-// Observed: 9 connections, scheduled waits sum to 8469 s, actual to 9193 s, 3 missed.
-// All 10 scheduled: 8890 s.
+// Observed: 9 connections, scheduled waits sum to 7749 s, actual to 6764 s, 2 missed.
+// All 10 scheduled: 8290 s.
 func TestOrientHeightsHour(t *testing.T) {
 	c, out := run(t)
 	g := c.G[Station][0][1]
-	want := Group{N: 9, SumSched: 8469, SumActual: 9193, MissedKnown: 9, Missed: 3}
+	want := Group{N: 9, SumSched: 7749, SumActual: 6764, MissedKnown: 9, Missed: 2}
 	if g.N != want.N || g.SumSched != want.SumSched || g.SumActual != want.SumActual ||
 		g.MissedKnown != want.MissedKnown || g.Missed != want.Missed || g.Stranded != 0 {
-		t.Errorf("got N %d sched %d actual %d missed %d/%d stranded %d; want 9 8469 9193 3/9 0",
+		t.Errorf("got N %d sched %d actual %d missed %d/%d stranded %d; want 9 7749 6764 2/9 0",
 			g.N, g.SumSched, g.SumActual, g.Missed, g.MissedKnown, g.Stranded)
 	}
-	if s := c.Sched[Station]; s.N != 10 || s.SumSched != 8890 {
-		t.Errorf("every scheduled connection: got %d, %d s; want 10, 8890 s", s.N, s.SumSched)
+	if s := c.Sched[Station]; s.N != 10 || s.SumSched != 8290 {
+		t.Errorf("every scheduled connection: got %d, %d s; want 10, 8290 s", s.N, s.SumSched)
 	}
 	if c.Unobserved[Station] != 1 || c.Unknown[Station] != 0 {
 		t.Errorf("unobserved %d unknown %d; want 1 0", c.Unobserved[Station], c.Unknown[Station])

@@ -85,8 +85,8 @@ func diff(g *Group) float64 {
 // Report writes the results. Minutes, two decimals.
 func (c *Calc) Report(w io.Writer, minStation int64) {
 	s := c.S
-	fmt.Fprintf(w, "service days %d; walk %.1f m/s, at least %d s, or min_transfer_time; slack %d s; street radius %.0f m; scheduled waits over %d min dropped\n\n",
-		c.Days, s.WalkSpeed, s.WalkMin, s.Slack, s.Radius, s.MaxWait/60)
+	fmt.Fprintf(w, "service days %d; ready = arrival + min_walk_time + %d s slack, else + min_transfer_time, else + distance at %.1f m/s (at least %d s) + %d s; street radius %.0f m; scheduled waits over %d min dropped\n\n",
+		c.Days, s.Slack, s.WalkSpeed, s.WalkMin, s.Slack, s.Radius, s.MaxWait/60)
 	names := [2]string{"STATION TRANSFERS", "STREET TRANSFERS (mostly estimated bus times)"}
 	for tier := 0; tier < 2; tier++ {
 		fmt.Fprintf(w, "%s\n", names[tier])
@@ -96,8 +96,14 @@ func (c *Calc) Report(w io.Writer, minStation int64) {
 			row(w, "  onto routes every 15 min or more", c.sum(tier, q, true))
 		}
 		k := &c.Sched[tier]
-		fmt.Fprintf(w, "  every scheduled connection: %d, average scheduled wait %s min; not measured: feeder %d, a departure that might come first %d; not a connection: no later departure %d, wait over the limit %d\n",
-			k.N, mins(k.SumSched, k.N), c.Unobserved[tier], c.Unknown[tier], c.NoNext[tier], c.Cut[tier])
+		all := k.N + c.Cut[tier]
+		m, e := c.sum(tier, 0, false), c.sum(tier, 1, false)
+		fmt.Fprintf(w, "  coverage: %d scheduled connections. Measured %d (%s), touching an estimated line %d (%s); not measured: feeder unobserved %d (%s), a departure that might come first missing %d (%s); dropped by the %d-min limit %d (%s)\n",
+			all, m.N+m.Stranded, pct(m.N+m.Stranded, all), e.N+e.Stranded, pct(e.N+e.Stranded, all),
+			c.Unobserved[tier], pct(c.Unobserved[tier], all), c.Unknown[tier], pct(c.Unknown[tier], all),
+			s.MaxWait/60, c.Cut[tier], pct(c.Cut[tier], all))
+		fmt.Fprintf(w, "  every scheduled connection within the limit: %d, average scheduled wait %s min (feeders with no later departure that day: %d)\n",
+			k.N, mins(k.SumSched, k.N), c.NoNext[tier])
 		// by the kind of the route left on: GTFS route_type 0 and 1 are trams and metro, 3 is bus
 		kinds := map[string]*Check{}
 		for r, g := range c.Gap[tier] {

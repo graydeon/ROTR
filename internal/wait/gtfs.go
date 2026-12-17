@@ -23,6 +23,7 @@ type Transfer struct {
 	From, To string
 	Type     int
 	MinTime  int // min_transfer_time in seconds, -1 when empty
+	MinWalk  int // min_walk_time (an MBTA extension) in seconds, -1 when empty
 }
 
 // Timetable holds what the calculator needs from GTFS: stops and the transfer list.
@@ -61,14 +62,17 @@ func ReadTimetables(paths []string) (*Timetable, error) {
 		if err != nil {
 			return nil, err
 		}
-		err = readCSV(p, "transfers.txt", []string{"from_stop_id", "to_stop_id", "transfer_type", "min_transfer_time", "from_trip_id", "to_trip_id", "from_route_id", "to_route_id"}, func(r []string) {
+		err = readCSV(p, "transfers.txt", []string{"from_stop_id", "to_stop_id", "transfer_type", "min_transfer_time", "from_trip_id", "to_trip_id", "from_route_id", "to_route_id", "min_walk_time"}, func(r []string) {
 			if r[4] != "" || r[5] != "" || r[6] != "" || r[7] != "" {
 				return // trip or route specific: not a stop-to-stop rule
 			}
-			t := Transfer{From: r[0], To: r[1], MinTime: -1}
+			t := Transfer{From: r[0], To: r[1], MinTime: -1, MinWalk: -1}
 			t.Type, _ = strconv.Atoi(r[2])
 			if v, err := strconv.Atoi(r[3]); err == nil {
 				t.MinTime = v
+			}
+			if v, err := strconv.Atoi(r[8]); err == nil {
+				t.MinWalk = v
 			}
 			if !seen[t] {
 				seen[t] = true

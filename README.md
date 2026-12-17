@@ -128,7 +128,7 @@ Give every timetable in force during the period (for stops and `transfers.txt`).
 
 Same-route pairs are not transfers; two branches (`Green-B`, `Green-D`) are different routes.
 
-**The wait at one connection.** A connection is a scheduled arrival of one route, paired with each other route and direction leaving a linked stop. Ready time = arrival + walk + 30 s slack. Walk is the timetable's `min_transfer_time`, else the distance at 1.2 m/s, at least 60 s. The wait is the next departure at or after ready time, minus ready time. It is computed from scheduled times and again from actual times for the same connection.
+**The wait at one connection.** A connection is a scheduled arrival of one route, paired with each other route and direction leaving a linked stop. Ready time = arrival + the timetable's `min_walk_time` + 30 s slack. Without `min_walk_time`, arrival + `min_transfer_time` (no slack: MBTA's `min_transfer_time` is `min_walk_time` plus its own buffer, on every row that has both). Without either, arrival + the distance at 1.2 m/s (at least 60 s) + 30 s. The wait is the next departure at or after ready time, minus ready time. It is computed from scheduled times and again from actual times for the same connection.
 
 - Bus history at mid-route stops records a departure only; it is used as the arrival. This errs toward more missed connections.
 - A vehicle at its trip's first stop is not arriving; at its last stop it is not leaving.
@@ -145,20 +145,22 @@ Settings: `-walk-speed`, `-walk-min`, `-slack`, `-radius`, `-max-wait`, `-freque
 
 | | Connections | Scheduled | Actual | Difference | Missed | Stranded |
 |---|---|---|---|---|---|---|
-| All | 4,423,738 | 13.28 | 14.17 | +0.89 | 14.2% | 7,005 |
-| Onto routes every 15 min or more | 2,820,820 | 18.14 (p90 38.50) | 19.02 (p90 40.15) | +0.88 | 8.7% | 6,360 |
+| All | 4,425,655 | 13.29 | 14.17 | +0.88 | 14.2% | 6,826 |
+| Onto routes every 15 min or more | 2,822,512 | 18.14 (p90 38.50) | 19.02 (p90 40.13) | +0.88 | 8.7% | 6,210 |
 
-Street transfers, mostly estimated: 6,146,186 connections touching an estimated time, 15.31 scheduled, 16.39 actual (+1.08); 2,145,200 fully measured, 13.63 and 14.66 (+1.03).
+Coverage: of 7,378,341 scheduled station connections, 60.1% are measured and 4.9% touch an estimated time. Not measured: 12.0% have an unobserved feeding vehicle, 17.9% a missing departure that might have come first. 5.2% are dropped by the 60-minute limit.
+
+Street transfers, mostly estimated: 6,146,186 connections touching an estimated time, 15.31 scheduled, 16.39 actual (+1.08); 2,145,200 fully measured, 13.63 and 14.66 (+1.03). Of 11,011,896 scheduled street connections, 19.5% are measured.
 
 Most waiting, station transfers (connection-hours in November): Nubian, Forest Hills, Malden Center, Sullivan Square, Ruggles, Wellington, Jackson Square, Quincy Center, Ashmont, Harvard.
 
 Checks:
 
-- For connections onto a route, the average scheduled wait should be half the gap between departures it falls in. Station tier: ratio 0.993 onto rail, 0.999 onto bus. In aggregate, no timed coordination shows up.
-- `go test ./...` works one hour at Orient Heights by hand (Blue Line onto route 120, 10:00 to 11:00 on 4 November: 9 measured connections, 3 missed) and checks that a missing departure makes a connection unknown, not long.
+- For connections onto a route, the average scheduled wait should be half the gap between departures it falls in. Station tier: ratio 0.992 onto rail, 0.999 onto bus. In aggregate, no timed coordination shows up.
+- `go test ./...` works one hour at Orient Heights by hand (Blue Line onto route 120, 10:00 to 11:00 on 4 November: 9 measured connections, 2 missed) and checks that a missing departure makes a connection unknown, not long.
 - Same input, same output: two runs, and runs with the logs in either order, are identical to the byte.
 
-Coverage: 6,991,487 scheduled station connections. 886,344 have an unobserved feeding vehicle and 1,316,729 a missing departure that might have come first. The connections left out lean toward short waits: the measured set's average scheduled wait is 13.28 min, against 11.99 for every scheduled connection.
+The connections left out lean toward short waits: the measured set's average scheduled wait is 13.29 min, against 11.99 for every scheduled connection within the limit.
 
 ## Event log
 

@@ -208,7 +208,7 @@ func (c *Calc) connect(f Line, sa int32, cd cand, sched, act map[rds][]dep, line
 	var pList []dep
 	for _, ln := range cd.links {
 		d := sched[rds{cd.rd, ln.to}]
-		ready := sa + ln.walk + c.S.Slack
+		ready := sa + ln.walk
 		if i := first(d, ready); i >= 0 && (pi < 0 || d[i].t < p.t) {
 			p, pi, pWalk, pReady, pList = d[i], i, ln.walk, ready, d
 		}
@@ -257,7 +257,7 @@ func (c *Calc) connect(f Line, sa int32, cd cand, sched, act map[rds][]dep, line
 	ci, cReady := -1, int32(0)
 	for _, ln := range cd.links {
 		d := act[rds{cd.rd, ln.to}]
-		ready := aa + ln.walk + c.S.Slack
+		ready := aa + ln.walk
 		if i := first(d, ready); i >= 0 && (ci < 0 || d[i].t < cbest.t) {
 			cbest, ci, cReady = d[i], i, ready
 		}
@@ -312,7 +312,7 @@ func (c *Calc) connect(f Line, sa int32, cd cand, sched, act map[rds][]dep, line
 	missed := int64(-1)
 	if pt := or(pl.AD, pl.AA); pl.Q != Missing && pt != None {
 		missed = 0
-		if pt < aa+pWalk+c.S.Slack {
+		if pt < aa+pWalk {
 			missed = 1
 		}
 		g.MissedKnown++
