@@ -199,6 +199,22 @@ def trip_lines(trip, rows):
     return out, off
 
 
+def backward(lines):
+    """(lines whose actual time is earlier than the line before, how many of those lie between
+    two recorded times that are themselves out of order, i.e. come from the history, not the estimates)."""
+    acts = [(k, aa if aa is not None else ad, q) for k, (_, _, _, _, aa, ad, q) in enumerate(lines)]
+    acts = [x for x in acts if x[1] is not None]
+    rec = [x for x in acts if x[2] == "measured"]
+    back = from_data = 0
+    for (pk, pa, _), (k, a, _) in zip(acts, acts[1:]):
+        if a < pa:
+            back += 1
+            before = max((r for r in rec if r[0] <= pk), default=None)
+            after = min((r for r in rec if r[0] >= k), default=None)
+            from_data += bool(before and after and after[1] < before[1])
+    return back, from_data
+
+
 def archive(cache, refresh=False):
     """Rows of MBTA's timetable archive, newest first: (start, end, version, url)."""
     path = fetch(ARCHIVE, cache, refresh)
@@ -279,6 +295,9 @@ def run(paths, out, cache):
                 else:
                     continue
                 stops, off = trip_lines(t, rows)
+                b, bd = backward(stops)
+                n["backward"] += b
+                n["backward_data"] += bd
                 for stop, seq, sa, sd, aa, ad, q in stops:
                     lines.append((t.routes[0], t.direction, t.id, stop, seq, sa, sd, aa, ad, q, key))
                 if off:
@@ -329,5 +348,6 @@ def summary(n):
         f"  observed          {n['observed']}",
         f"  no observation    {n['not_observed']}",
         f"lines written       {n['lines']}  (measured {n['q_measured']}, estimated {n['q_estimated']}, missing {n['q_missing']})",
+        f"  earlier than the stop before  {n['backward']}  ({n['backward_data']} between recorded times that already go backward)",
     ]
     return "\n".join(lines)

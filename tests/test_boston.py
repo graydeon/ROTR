@@ -13,7 +13,7 @@ import os
 import unittest
 
 from rotr import boston
-from rotr.gtfs import read, seconds
+from rotr.gtfs import read
 
 HERE = os.path.join(os.path.dirname(__file__), "fixture")
 GTFS = os.path.join(HERE, "gtfs")
@@ -44,17 +44,33 @@ class RouteDay(unittest.TestCase):
             actual = [int(x["actual_arrive"] or x["actual_depart"]) for x in t if x["quality"] != "missing"]
             self.assertEqual(actual, sorted(actual))
 
-    def test_matched_trips_agree_with_timetable(self):
+    def test_matched_trips_agree_with_history(self):
         trips = {tid: (route, d) for tid, route, d in read(GTFS, "trips.txt", "trip_id", "route_id", "direction_id")}
-        times = {(tid, seq, stop): (seconds(a), seconds(d)) for tid, seq, stop, a, d in
-                 read(GTFS, "stop_times.txt", "trip_id", "stop_sequence", "stop_id", "arrival_time", "departure_time")}
-        matched = [line for line in self.log if line["trip"] and line["agency_trip"]]
-        self.assertGreater(len(matched), 1000)
+        # scheduled time Boston recorded for each agency trip at each timing stop, read straight from the CSV
+        recorded = {}
+        with open(os.path.join(HERE, "history.csv"), newline="") as f:
+            for r in csv.DictReader(f):
+                day, clock = r["scheduled"][8:10], r["scheduled"][11:19]
+                h, m, s = map(int, clock.split(":"))
+                key = (r["half_trip_id"], r["stop_id"])
+                self.assertNotIn(key, recorded, "a stop twice in one trip would need matching by order")
+                recorded[key] = (r["point_type"], (int(day) - 1) * 86400 + h * 3600 + m * 60 + s)
+        matched = [x for x in self.log if x["trip"] and x["agency_trip"]]
+        compared = 0
         for line in matched:
             self.assertIn(line["trip"], trips)
             self.assertEqual(trips[line["trip"]], (line["route"], line["direction"]))
-            self.assertEqual(times[line["trip"], line["position"], line["stop"]],
-                             (int(line["sched_arrive"]), int(line["sched_depart"])))
+            rec = recorded.get((line["agency_trip"], line["stop"]))
+            if rec:
+                point, sched = rec
+                self.assertEqual(int(line["sched_arrive" if point == "Endpoint" else "sched_depart"]), sched, line)
+                compared += 1
+        # every recorded row of a matched trip was compared, except rows at stops the trip does not visit
+        agency = {x["agency_trip"] for x in matched}
+        rows = sum(1 for k in recorded if k[0] in agency)
+        off = sum(1 for x in self.log if not x["trip"] and x["agency_trip"] in agency)
+        self.assertEqual(compared, rows - off)
+        self.assertGreater(compared, 2000)
 
     def test_unobserved_trip_still_appears(self):
         # 78591592 leaves at 19:11; the history goes from the 19:05 trip to the 19:18 one

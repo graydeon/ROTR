@@ -51,6 +51,7 @@ timetable trips     345073  (on the recorded routes)
   observed          342066
   no observation    3007
 lines written       10268329  (measured 2330554, estimated 7449049, missing 488726)
+  earlier than the stop before  1363  (1363 between recorded times that already go backward)
 ```
 
 What the unmatched lines are:
@@ -58,6 +59,7 @@ What the unmatched lines are:
 - Routes 191 to 194 are in the history but not in the timetable.
 - Some trips run twice on identical schedules (two buses, one timetable trip each). Which bus was which cannot be told, so both are flagged.
 - 3.3% of rows are at stop ids the timetable does not have (Silver Line airport stops, some detours). Those rows are kept, flagged, and their trip still matches.
+- 1,363 lines have an actual time earlier than the stop before. All of them sit between two recorded times that already go backward in Boston's data (for example a departure at 18:23:35, then an arrival at the next timing stop at 18:20:35). The estimates between timing stops never reverse order on their own. These lines are kept as recorded.
 - "No observation" means the history has no row for that trip. MBTA says its data is not complete for every stop or date, so this is not proof the trip did not run.
 
 ## Event log
@@ -84,7 +86,7 @@ Tab separated, one header line, one line per vehicle at a stop. `.gz` output is 
 python -m unittest discover tests
 ```
 
-Runs on one real day of one route (Silver Line SL3, 2026-11-12) and checks that times keep increasing past midnight, that every matched line agrees with the timetable, that an unobserved trip still appears, and that a made-up trip is flagged rather than matched.
+Runs on one real day of one route (Silver Line SL3, 2026-11-12) and checks that times keep increasing past midnight, that every matched line has the scheduled time Boston recorded for that trip and stop, that an unobserved trip still appears, and that a made-up trip is flagged rather than matched.
 
 ## Licence
 
