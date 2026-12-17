@@ -26,6 +26,7 @@ func main() {
 	maxWait := flag.Int("max-wait", int(s.MaxWait), "longest scheduled wait still counted as a connection, s")
 	frequent := flag.Int("frequent", int(s.Frequent), "a scheduled gap of this many seconds or more counts as infrequent")
 	minStation := flag.Int64("min-station", 2000, "least connections for a station to be ranked")
+	shift := flag.String("shift", "", "experiment: comma-separated route ids to shift 0 to their gap, one minute at a time")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "usage: rotr-wait -gtfs FEED [-gtfs FEED ...] LOG [LOG ...]\n\n")
 		flag.PrintDefaults()
@@ -40,8 +41,16 @@ func main() {
 	tt, err := wait.ReadTimetables(feeds)
 	check(err)
 	c := wait.NewCalc(tt, s)
+	if *shift != "" {
+		for _, r := range strings.Split(*shift, ",") {
+			c.Shifts = append(c.Shifts, wait.NewShift(c.Routes.ID([]byte(r))))
+		}
+	}
 	check(wait.Run(c, flag.Args()))
 	c.Report(os.Stdout, *minStation)
+	for _, x := range c.Shifts {
+		x.Report(os.Stdout, c)
+	}
 }
 
 func check(err error) {
