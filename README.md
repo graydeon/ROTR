@@ -164,6 +164,26 @@ Checks:
 
 The connections left out lean toward short waits: the measured set's average scheduled wait is 13.29 min, against 11.99 for every scheduled connection within the limit.
 
+## Roadmap
+
+The question rotr is built to answer: how much transfer waiting can be removed without adding vehicles, and how sure can we be?
+
+Done:
+
+- Boston bus and subway history to a common event log.
+- Scheduled and actual waits at transfers, for the whole network.
+
+Next:
+
+1. **Optimizer.** One offset per bus route, allowed only if every vehicle still has time to reach its next trip. Writes a retimed timetable.
+2. **Proof.** Compare with random and greedy offsets, with an exact answer on a small network, and on days the optimizer has not seen. Report who loses as well as the average.
+3. **Vehicle re-assignment.** Many buses serve more than one route, which pins most routes in place. Re-assigning vehicles after a shift, within the same fleet, is the step that frees them.
+4. **Rider weights.** Count busy connections more than empty ones, from published ridership.
+5. **Outside judge.** Plan the same trips on the original and the retimed timetable with an independent trip planner.
+6. **New York and Chicago.** Their data is predictions and positions, so arrival times have to be reconstructed first.
+
+A small gain, shown to be near the limit, counts as a result.
+
 ## Event log
 
 Tab separated, one header line, one line per vehicle at a stop. `.gz` output is compressed.
