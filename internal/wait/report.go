@@ -83,15 +83,22 @@ func diff(g *Group) float64 {
 	return float64(g.SumActual-g.SumSched) / float64(g.N) / 60
 }
 
-// Observed names the lines with a time: "measured" (recorded), "predicted" (from a live feed), or both.
+// Observed names the lines with a time: "measured" (recorded), "predicted" (from a live feed),
+// "positioned" (from vehicle positions), or a MIXED list of them.
 func (c *Calc) Observed() string {
-	switch m, p := c.Kinds[Measured], c.Kinds[Predicted]; {
-	case p == 0:
-		return "measured"
-	case m == 0:
-		return "predicted"
+	var on []string
+	for _, q := range []int8{Measured, Predicted, Positioned} {
+		if c.Kinds[q] > 0 {
+			on = append(on, Kinds[q])
+		}
 	}
-	return "measured or predicted (MIXED)"
+	switch len(on) {
+	case 0:
+		return "measured"
+	case 1:
+		return on[0]
+	}
+	return strings.Join(on, " or ") + " (MIXED)"
 }
 
 // Sources says how many lines of each quality were read.
@@ -102,8 +109,15 @@ func (c *Calc) Sources() string {
 			parts = append(parts, fmt.Sprintf("%s %d", Kinds[q], n))
 		}
 	}
-	return "log lines: " + strings.Join(parts, ", ") +
+	s := "log lines: " + strings.Join(parts, ", ") +
 		"; predicted = a live feed's last prediction before the stop was passed, not a recorded time"
+	if c.Kinds[Positioned] > 0 {
+		s += "; positioned = first vehicle position within 50 m of the stop, closer to an arrival than predicted times are"
+	}
+	if PositionedIgnored > 0 {
+		s += fmt.Sprintf("; %d positioned lines read as missing (no -positions)", PositionedIgnored)
+	}
+	return s
 }
 
 // Report writes the results. Minutes, two decimals.

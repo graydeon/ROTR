@@ -15,16 +15,25 @@ import (
 const None = -1 << 31
 
 // Quality of a log line. Predicted (a live feed's last prediction before the stop was passed)
-// is used like Measured; reports name which of the two they read.
+// is used like Measured; reports name which of the two they read. Positioned (the first vehicle
+// position near the stop) is read as Missing unless UsePositions is set.
 const (
 	Measured int8 = iota
 	Estimated
 	Missing
 	Predicted
+	Positioned
 )
 
 // Kinds names the qualities, by value.
-var Kinds = [...]string{"measured", "estimated", "missing", "predicted"}
+var Kinds = [...]string{"measured", "estimated", "missing", "predicted", "positioned"}
+
+// UsePositions makes positioned lines count as observed. Off, they are read as missing and counted in
+// PositionedIgnored, so a run never mixes them in without saying so.
+var (
+	UsePositions      bool
+	PositionedIgnored int64
+)
 
 // Line is one line of the event log: a vehicle at a stop.
 type Line struct {
@@ -132,6 +141,12 @@ func (lr *LogReader) ReadDay(out []Line, routes, stops, trips *Names) ([]Line, e
 			l.Q = Missing
 		case "predicted":
 			l.Q = Predicted
+		case "positioned":
+			l.Q = Positioned
+			if !UsePositions {
+				l.Q, l.AA, l.AD = Missing, None, None
+				PositionedIgnored++
+			}
 		default:
 			return out, fmt.Errorf("%s: quality %q", lr.name, f[9])
 		}
@@ -201,6 +216,7 @@ func tm(b []byte) int32 {
 	return atoi(b)
 }
 
-// Observed is true for a time read from the vehicle's record or inferred from a live feed (measured
-// or predicted), as opposed to estimated or missing. Reports say which of the two a run held.
-func Observed(q int8) bool { return q == Measured || q == Predicted }
+// Observed is true for a time read from the vehicle's record or inferred from a live feed (measured,
+// predicted, or positioned when UsePositions is set), as opposed to estimated or missing. Reports say
+// which kinds a run held.
+func Observed(q int8) bool { return q == Measured || q == Predicted || q == Positioned }

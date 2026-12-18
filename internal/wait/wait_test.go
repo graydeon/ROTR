@@ -2,6 +2,7 @@ package wait
 
 import (
 	"bytes"
+	"os"
 	"testing"
 )
 
@@ -133,4 +134,32 @@ func mustRoute(t *testing.T, c *Calc, name string) int32 {
 		t.Fatalf("no route %s", name)
 	}
 	return id
+}
+
+// A positioned line is read as missing, times dropped, unless UsePositions is set.
+func TestPositionedLines(t *testing.T) {
+	log := "service_date\troute\tdirection\ttrip\tstop\tposition\tsched_arrive\tsched_depart\tactual_arrive\tactual_depart\tquality\n" +
+		"2026-11-18\tr\t0\tt\ts\t2\t100\t100\t130\t130\tpositioned\n"
+	p := t.TempDir() + "/log.tsv"
+	if err := os.WriteFile(p, []byte(log), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, use := range []bool{false, true} {
+		UsePositions, PositionedIgnored = use, 0
+		lr, err := OpenLog(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines, err := lr.ReadDay(nil, NewNames(), NewNames(), NewNames())
+		lr.Close()
+		if err != nil || len(lines) != 1 {
+			t.Fatal(err, len(lines))
+		}
+		l := lines[0]
+		if use && (l.Q != Positioned || l.AA != 130 || !Observed(l.Q) || PositionedIgnored != 0) ||
+			!use && (l.Q != Missing || l.AA != None || PositionedIgnored != 1) {
+			t.Errorf("UsePositions %v: got quality %d actual %d ignored %d", use, l.Q, l.AA, PositionedIgnored)
+		}
+	}
+	UsePositions = false
 }

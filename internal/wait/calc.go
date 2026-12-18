@@ -22,7 +22,7 @@ type Check struct {
 // Totals are everything the report needs, all integers so the order of addition never shows.
 type Totals struct {
 	Days, Feeders           int64
-	Kinds                   [4]int64       // lines read, by quality
+	Kinds                   [5]int64       // lines read, by quality
 	G                       [2][2][2]Group // tier, quality (0 measured or predicted, 1 touches estimated), frequent (0) or every 15 min or more (1)
 	Sched                   [2]Group       // every scheduled connection, observed or not; only N and SumSched
 	SchedRare               [2]int64       // of those, onto a route every 15 min or less often (as the "rare" rows)

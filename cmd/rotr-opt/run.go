@@ -40,6 +40,7 @@ func run(args []string) {
 	periods := fs.Bool("periods", false, "ceiling experiment: an offset per route and weekday period (before 9:00, 9:00-13:30, 13:30-16:00, 16:00-18:30, after), no vehicle limits")
 	jump := fs.Int("jump", -1, "with -periods: neighbouring periods of a route differ by at most this many minutes (-1: no cap)")
 	sub := fs.String("sub", "", "comma-separated routes: solve only these, every other route held at zero (with -export, for the exact benchmark)")
+	fs.BoolVar(&wait.UsePositions, "positions", false, "count positioned lines (from vehicle positions) as observed; reports then say MIXED")
 	fs.Parse(args)
 	if len(feeds) == 0 || *blockFeed == "" || *tune == "" || fs.NArg() == 0 {
 		fs.Usage()

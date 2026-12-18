@@ -27,11 +27,13 @@ import zipfile
 import zoneinfo
 
 from .boston import FIELDS
-from .gtfs import Timetable
+from .gtfs import Timetable, read
 
 ROOT = "https://storage.googleapis.com/parquet.gtfsrt.io"
 LATE = 60  # seconds a stop's last prediction may lie after it was last seen and still count as reached
-QUALITY = "predicted"  # pending Gray: a time worked out from live predictions, not a recorded one
+QUALITY = "predicted"  # a time worked out from live predictions, not a recorded one
+POSITIONED = "positioned"  # first vehicle position within NEAR m of the stop: its own label, never mixed with predicted
+NEAR = 50  # metres
 
 # feed: (agency_id, system_id prefix) in the inventory; schedules: timetable URLs as the archive names them
 AGENCIES = {
@@ -228,6 +230,43 @@ def _last_stop(t):
         [(c, "last") for c in ("feed_timestamp", "arrival_time", "departure_time", "stop_schedule_relationship")])
 
 
+def first_near(paths, date, stops, n):
+    """{(realtime trip id, stop id): Unix time of the first vehicle position within NEAR m of that stop},
+    for trips the feed says start on `date`. Only the stop the vehicle itself reports is tried. Pings come
+    every 20 to 40 s, so a bus passing a stop at speed is often never within NEAR: coverage is partial."""
+    import math
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+    ids = pa.array(sorted(stops))
+    lat = pa.array([stops[s][0] for s in ids.to_pylist()], pa.float64())
+    lon = pa.array([stops[s][1] for s in ids.to_pylist()], pa.float64())
+    cos = math.cos(math.radians(statistics.median(lat.to_pylist()) if len(lat) else 0))
+    parts = []
+    for p in paths:
+        f = pq.ParquetFile(p)
+        for b in f.iter_batches(batch_size=BATCH, columns=["trip_id", "start_date", "stop_id", "latitude",
+                                                            "longitude", "timestamp", "feed_timestamp"]):
+            t = pa.Table.from_batches([b])
+            t = t.filter(pc.and_(pc.equal(t["start_date"], date), pc.is_valid(t["latitude"])))
+            i = pc.index_in(pc.cast(t["stop_id"], pa.string()), value_set=ids)
+            t = t.append_column("i", i).filter(pc.is_valid(i))
+            if not t.num_rows:
+                continue
+            n["vp_rows"] += t.num_rows
+            dy = pc.multiply(pc.subtract(pc.cast(t["latitude"], pa.float64()), pc.take(lat, t["i"])), 111195.0)
+            dx = pc.multiply(pc.subtract(pc.cast(t["longitude"], pa.float64()), pc.take(lon, t["i"])), 111195.0 * cos)
+            near = pc.less_equal(pc.add(pc.multiply(dx, dx), pc.multiply(dy, dy)), float(NEAR * NEAR))
+            t = t.filter(near)
+            ts = pc.coalesce(pc.cast(t["timestamp"], pa.int64()), pc.cast(t["feed_timestamp"], pa.int64()))
+            t = pa.table({"trip_id": t["trip_id"], "stop_id": pc.cast(t["stop_id"], pa.string()), "ts": ts})
+            parts.append(t.group_by(["trip_id", "stop_id"], use_threads=False).aggregate([("ts", "min")]))
+    if not parts:
+        return {}
+    t = pa.concat_tables(parts).group_by(["trip_id", "stop_id"], use_threads=False).aggregate([("ts_min", "min")])
+    return {(r["trip_id"], r["stop_id"]): r["ts_min_min"] for r in t.to_pylist()}
+
+
 def reached(pred, n):
     """(arrive, depart) from a stop's last prediction, or None when it was never due.
     A stop whose last row says SKIPPED or NO_DATA (no prediction, only the schedule) was not observed."""
@@ -243,13 +282,17 @@ def reached(pred, n):
     return a if a is not None else d, d if d is not None else a
 
 
-def run(agency, dates, out, cache):
-    """Write the event log for an agency's service dates (YYYYMMDD) to out. Returns the counts for the summary."""
+def run(agency, dates, out, cache, positions=False):
+    """Write the event log for an agency's service dates (YYYYMMDD) to out. Returns the counts for the summary.
+    positions: also fill visits with no predicted time from vehicle positions, labelled 'positioned'."""
     cfg = AGENCIES[agency]
     n = collections.Counter()
     inv = index("inventory.json", cache, need=iso(max(dates)))
     sched = index("schedules.json", cache)
     tu = feeds(inv, cfg, "trip_updates")
+    vp = feeds(inv, cfg, "vehicle_positions") if positions else []
+    if positions and not vp:
+        sys.exit(f"rotr feed: no vehicle_positions for {agency} in the archive")
     if not tu:
         sys.exit(f"rotr feed: no trip_updates for {agency} in the archive")
     delays, versions_used = collections.defaultdict(list), set()
@@ -261,7 +304,8 @@ def run(agency, dates, out, cache):
             n["no_timetable_days"] += 1
             print(f"rotr feed: no archived timetable for {date}", file=sys.stderr)
             continue
-        tt = Timetable(gtfs_folder(versions, cache), [date], route_types=None)
+        folder = gtfs_folder(versions, cache)
+        tt = Timetable(folder, [date], route_types=None)
         version = tt.version or "+".join(v["_feed_digest"][3:15] for v in versions)
         versions_used.add(version)
         paths = []
@@ -274,6 +318,13 @@ def run(agency, dates, out, cache):
                 else:
                     n["files_missing"] += 1
         rt = last_predictions(paths, date, n)
+        near = {}
+        if vp:
+            vpaths = [p for f in vp for day in utc_days(date, cfg["tz"]) if (p := get(
+                f"{ROOT}/vehicle_positions/date={day}/base64url={f['base64url']}/data.parquet",
+                os.path.join(cache, "rt", "vehicle_positions", day, f["base64url"] + ".parquet")))]
+            near = first_near(vpaths, date, {s: (float(la), float(lo)) for s, la, lo in read(
+                folder, "stops.txt", "stop_id", "stop_lat", "stop_lon") if la and lo}, n)
         on = tt.on[date]
         by_key = {nyct_key(t.id) if cfg["trip_key"] == "nyct" else t.id: t for t in on}
         n["trips"] += len(rt)
@@ -317,6 +368,12 @@ def run(agency, dates, out, cache):
                     if sa is not None:
                         delays[date].append(aa - sa)
                     lines.append((t.routes[0], t.direction, t.id, stop, seq, sa, sd, aa, ad, obs.vehicle, QUALITY, rid))
+                elif (pt := near.get((rid, stop))) is not None and seq != t.stops[0][0] and len(by_stop.get(stop, ())) <= 1 \
+                        and sum(x[1] == stop for x in t.stops) == 1:
+                    # no predicted time, but the vehicle was seen within NEAR m of the stop (not the first stop,
+                    # where it waits before leaving; not a stop the trip visits twice)
+                    n["positioned"] += 1
+                    lines.append((t.routes[0], t.direction, t.id, stop, seq, sa, sd, pt - o, pt - o, obs.vehicle, POSITIONED, rid))
                 else:
                     lines.append((t.routes[0], t.direction, t.id, stop, seq, sa, sd, None, None, "", "missing", rid))
         for rid, obs in unmatched:
@@ -362,8 +419,8 @@ def summary(n):
         f"  marked skipped    {n['stop_skipped']}",
         f"  marked no data    {n['stop_no_data']}  (the feed had only the schedule)",
         f"  first stop equal to the timetable  {n['first_is_schedule']}  (written missing: the feed repeats the schedule there)",
-        f"lines written       {n['lines']}  ({QUALITY} {n['q_' + QUALITY]}, missing {n['q_missing']}; "
-        f"{n['unmatched_lines']} without a trip)",
+        f"lines written       {n['lines']}  ({QUALITY} {n['q_' + QUALITY]}, {POSITIONED} {n['q_' + POSITIONED]}, "
+        f"missing {n['q_missing']}; {n['unmatched_lines']} without a trip)",
     ]
     if n["no_timetable_days"]:
         lines.append(f"days skipped        {n['no_timetable_days']}  (no archived timetable)")

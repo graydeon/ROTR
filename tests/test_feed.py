@@ -170,6 +170,26 @@ class FeedDay(unittest.TestCase):
         self.assertIsNone(feed.reached((900, 900, 1000, feed.NO_DATA), n))
         self.assertEqual((n["stop_not_due"], n["stop_lead"], n["stop_no_data"]), (1, 1, 1))
 
+    def test_first_near(self):
+        """The earliest position within NEAR m of the stop the vehicle reports; farther pings, other start
+        dates and unknown stops are ignored. Stop at (45, -93); 0.0001 deg latitude is about 11 m."""
+        import pyarrow as pa
+        rows = [  # trip, start date, stop, lat, lon, timestamp, feed_timestamp
+            ("t1", DATE, "s", 45.0009, -93.0, 100, 110),   # about 100 m away: no
+            ("t1", DATE, "s", 45.0004, -93.0, 130, 140),   # about 44 m: first near
+            ("t1", DATE, "s", 45.0, -93.0, 160, 170),
+            ("t2", DATE, "s", 45.0, -93.0, None, 200),     # no vehicle timestamp: the feed's
+            ("t3", "20261117", "s", 45.0, -93.0, 50, 60),  # another service day
+            ("t1", DATE, "x", 45.0, -93.0, 10, 20),        # stop not in the timetable
+        ]
+        cols = ["trip_id", "start_date", "stop_id", "latitude", "longitude", "timestamp", "feed_timestamp"]
+        t = pa.table({c: [r[i] for r in rows] for i, c in enumerate(cols)})
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "vp.parquet")
+            pq.write_table(t, p)
+            got = feed.first_near([p], DATE, {"s": (45.0, -93.0)}, collections.Counter())
+        self.assertEqual(got, {("t1", "s"): 130, ("t2", "s"): 200})
+
 
 if __name__ == "__main__":
     unittest.main()

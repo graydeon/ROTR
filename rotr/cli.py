@@ -39,6 +39,9 @@ def main(argv=None):
                                    "Needs pyarrow: pip install \"rotr[subway]\".")
     f.add_argument("agency", choices=sorted(feed.AGENCIES))
     f.add_argument("dates", nargs="+", help="service days: YYYY-MM-DD, or a range YYYY-MM-DD..YYYY-MM-DD")
+    f.add_argument("--positions", action="store_true",
+                   help="fill visits with no predicted time from vehicle positions (first position within "
+                        f"{feed.NEAR} m of the stop), marked 'positioned'")
     for x in (b, s, f):
         x.add_argument("-o", "--out", default="-", help="event log, tab separated; .gz is compressed (default: stdout)")
         x.add_argument("--cache", default=os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "rotr"),
@@ -49,7 +52,7 @@ def main(argv=None):
         from . import subway as mod
     else:
         mod = feed if a.cmd == "feed" else boston
-    go = (lambda out: feed.run(a.agency, days(a.dates), out, a.cache)) if a.cmd == "feed" else \
+    go = (lambda out: feed.run(a.agency, days(a.dates), out, a.cache, a.positions)) if a.cmd == "feed" else \
         (lambda out: mod.run(a.history, out, a.cache))
     if a.out == "-":
         n = go(sys.stdout)

@@ -27,6 +27,7 @@ func main() {
 	frequent := flag.Int("frequent", int(s.Frequent), "a scheduled gap of this many seconds or more counts as infrequent")
 	minStation := flag.Int64("min-station", 2000, "least connections for a station to be ranked")
 	shift := flag.String("shift", "", "experiment: comma-separated route ids to shift 0 to their gap, one minute at a time")
+	flag.BoolVar(&wait.UsePositions, "positions", false, "count positioned lines (from vehicle positions) as observed; reports then say MIXED")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "usage: rotr-wait -gtfs FEED [-gtfs FEED ...] LOG [LOG ...]\n\n")
 		flag.PrintDefaults()
