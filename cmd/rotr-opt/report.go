@@ -64,7 +64,7 @@ func or(a, b int32) int32 {
 	return b
 }
 
-func report(c *wait.Calc, days map[string]*wait.DayData, tune, test []string, off map[int32]int32, lim, lookback int32) {
+func report(c *wait.Calc, days map[string]*wait.DayData, tune, test []string, off func(*wait.DayData, int32) int32, lim, lookback int32) {
 	med := delays(days, tune)
 	for _, set := range []struct {
 		name string
@@ -100,11 +100,11 @@ func report(c *wait.Calc, days map[string]*wait.DayData, tune, test []string, of
 	}
 }
 
-func add(t *sums, c *wait.Calc, d *wait.DayData, off map[int32]int32, med map[[2]int32]int32, lim, lookback int32) {
-	o := func(i int32) int32 { return off[d.Lines[i].Route] }
+func add(t *sums, c *wait.Calc, d *wait.DayData, off func(*wait.DayData, int32) int32, med map[[2]int32]int32, lim, lookback int32) {
+	o := func(i int32) int32 { return off(d, i) }
 	adj := func(i int32) int32 {
 		l := d.Lines[i]
-		v := off[l.Route]
+		v := off(d, i)
 		s := or(l.SD, l.SA)
 		if v == 0 || s == wait.None {
 			return v
@@ -126,7 +126,7 @@ func add(t *sums, c *wait.Calc, d *wait.DayData, off map[int32]int32, med map[[2
 			continue
 		}
 		f := d.Lines[cn.Feeder]
-		fo := off[f.Route]
+		fo := off(d, cn.Feeder)
 		b := d.ActualWait(cn, s0, a0, 0, 0, lim, lookback)
 		a := d.ActualWait(cn, s1, a1, fo, fo, lim, lookback)
 		x := d.ActualWait(cn, s1, a2, fo, adj(cn.Feeder), lim, lookback)
@@ -143,10 +143,10 @@ func add(t *sums, c *wait.Calc, d *wait.DayData, off map[int32]int32, med map[[2
 		t.wsched[0] += wt * int64(b.Sched)
 		t.wsched[1] += wt * int64(a.Sched)
 		t.schedU[0] += int64(b.Sched)
-		if u := d.SchedWait(cn, fo-off[cn.To.Route()], 1<<30); u == 1<<30 {
+		if u := d.ActualWait(cn, s1, a1, fo, fo, 1<<30, lookback); u.NoNext {
 			t.noNextU++
 		} else {
-			t.schedU[1] += int64(u)
+			t.schedU[1] += int64(u.Sched)
 		}
 		ch := int64(a.Sched - b.Sched)
 		for _, r := range []int32{f.Route, cn.To.Route()} {

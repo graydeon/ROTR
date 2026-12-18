@@ -20,6 +20,7 @@ type DayData struct {
 	Sched, Act map[rds][]dep
 	Conns      []Conn
 	W          []int64 // weight of each connection (Weigh); nil: every connection the same
+	Start      []int32 // scheduled start of each trip of the day
 }
 
 // Prepare lists the station connections of one day of lines.
@@ -36,7 +37,12 @@ func (c *Calc) Prepare(date string, lines []Line, ntrips int) *DayData {
 		}
 	}
 	sched, act, at := departures(lines, lastPos)
-	d := &DayData{Date: date, Lines: lines, Sched: sched, Act: act}
+	d := &DayData{Date: date, Lines: lines, Sched: sched, Act: act, Start: make([]int32, ntrips)}
+	for _, l := range lines {
+		if l.Trip >= 0 && l.Pos == firstPos[l.Trip] {
+			d.Start[l.Trip] = or(l.SD, l.SA)
+		}
+	}
 	for i, f := range lines {
 		if f.Trip < 0 || f.Pos == firstPos[f.Trip] || or(f.SA, f.SD) == None {
 			continue
@@ -77,6 +83,29 @@ func (d *DayData) SchedWait(cn *Conn, delta, limit int32) int32 {
 		}
 	}
 	return best
+}
+
+// TripStart is the scheduled start of a line's trip, or the line's own time if it has no trip.
+func (d *DayData) TripStart(line int32) int32 {
+	l := d.Lines[line]
+	if l.Trip >= 0 {
+		return d.Start[l.Trip]
+	}
+	return or(l.SD, l.SA)
+}
+
+// Promised is the line of the earliest scheduled departure a connection's rider can make, -1 if none.
+func (d *DayData) Promised(cn *Conn) int32 {
+	f := d.Lines[cn.Feeder]
+	var p dep
+	pi := int32(-1)
+	for _, ln := range cn.Links {
+		dd := d.Sched[rds{cn.To, ln.to}]
+		if i := first(dd, or(f.SA, f.SD)+ln.walk); i >= 0 && (pi < 0 || dd[i].t < p.t) {
+			p, pi = dd[i], dd[i].line
+		}
+	}
+	return pi
 }
 
 // Eligible reports whether a connection counts: something leaves after ready time that day,

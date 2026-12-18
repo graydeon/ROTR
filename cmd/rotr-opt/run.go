@@ -36,6 +36,8 @@ func run(args []string) {
 	chk := fs.Bool("check", false, "with -objective actual: rescore the offsets found line by line and compare with the tables")
 	weights := fs.String("weights", "", "ceiling experiment: weight connections by this proxy ridership table (station route dir period ons offs)")
 	load := fs.String("load", "", "skip the search and report these offsets (a file written by -offsets)")
+	periods := fs.Bool("periods", false, "ceiling experiment: an offset per route and weekday period (before 9:00, 9:00-13:30, 13:30-16:00, 16:00-18:30, after), no vehicle limits")
+	jump := fs.Int("jump", -1, "with -periods: neighbouring periods of a route differ by at most this many minutes (-1: no cap)")
 	sub := fs.String("sub", "", "comma-separated routes: solve only these, every other route held at zero (with -export, for the exact benchmark)")
 	fs.Parse(args)
 	if len(feeds) == 0 || *blockFeed == "" || *tune == "" || fs.NArg() == 0 {
@@ -82,6 +84,13 @@ func run(args []string) {
 	}
 	minLay := int32(*lay * 60)
 	p := wait.NewProblem(days[tuneDays[0]], c.Routes, b, minLay, *M, lim)
+	if *periods {
+		if !*free {
+			check(fmt.Errorf("-periods needs -no-vehicles: it is a ceiling experiment"))
+		}
+		p = wait.NewPeriodProblem(days[tuneDays[0]], c.Routes, b, *M, lim, *jump)
+		fmt.Printf("PERIODS: an offset per route and weekday period by trip start (SDP Dec 2025 Table 1, merged: before 9:00, 9:00-13:30, 13:30-16:00, 16:00-18:30, after 18:30); jump between neighbouring periods capped at %d min (-1: none)\n", *jump)
+	}
 	rule := "the stop id must match"
 	if *station {
 		rule = "a stop of the same station counts"
@@ -180,9 +189,9 @@ func run(args []string) {
 		for _, d := range tuneDays {
 			td = append(td, days[d])
 		}
-		obj, act, re := p.CheckActual(td, c.Routes, s.Lookback, int32(*penalty*60), x)
-		fmt.Printf("CHECK: tables say %d s (without fixed %d), rescored %d s; kept set actual over reached %.4f -> %.4f (%d -> %d reached)\n",
-			best-p.Fixed, p.Fixed, obj, float64(act[0])/float64(re[0])/60, float64(act[1])/float64(re[1])/60, re[0], re[1])
+		obj, act, re, unk := p.CheckActual(td, c.Routes, s.Lookback, int32(*penalty*60), x)
+		fmt.Printf("CHECK: tables say %d s (without fixed %d), rescored %d s (%+.3f%% apart; %d kept connections no longer measured after the shift); kept set actual over reached %.4f -> %.4f (%d -> %d reached)\n",
+			best-p.Fixed, p.Fixed, obj, 100*float64(obj-(best-p.Fixed))/float64(best-p.Fixed), unk, float64(act[0])/float64(re[0])/60, float64(act[1])/float64(re[1])/60, re[0], re[1])
 	}
 	finish(c, p, b, days, tuneDays, testDays, x, minLay, lim, s.Lookback, *outOff, *outZip, *blockFeed)
 }
@@ -212,13 +221,15 @@ func finish(c *wait.Calc, p *wait.Problem, b *wait.Blocks, days map[string]*wait
 		os.Exit(1)
 	}
 
-	byID := map[int32]int32{}
-	for name, v := range off {
-		if id, ok := c.Routes.Lookup(name); ok {
-			byID[id] = v
-		}
+	if p.Periods {
+		jumps(p, x)
 	}
-	report(c, days, tuneDays, testDays, byID, lim, lookback)
+	report(c, days, tuneDays, testDays, func(d *wait.DayData, i int32) int32 {
+		if v := p.VarOf(d, c.Routes, i); v >= 0 {
+			return int32(x[v] * 60)
+		}
+		return 0
+	}, lim, lookback)
 
 	if outOff != "" {
 		f, err := os.Create(outOff)
@@ -229,7 +240,7 @@ func finish(c *wait.Calc, p *wait.Problem, b *wait.Blocks, days map[string]*wait
 		}
 		check(f.Close())
 	}
-	if outZip != "" {
+	if outZip != "" && !p.Periods {
 		only := map[string]bool{}
 		for _, t := range b.Trips {
 			only[t.ID] = true
@@ -253,6 +264,37 @@ func finish(c *wait.Calc, p *wait.Problem, b *wait.Blocks, days map[string]*wait
 			}
 		}
 	}
+}
+
+// jumps prints how far each route's offset changes between neighbouring periods.
+func jumps(p *wait.Problem, x []int) {
+	hist := map[int]int{}
+	n, big := 0, 0
+	for i := 0; i+1 < len(x); i++ {
+		if (i+1)%wait.NPeriods == 0 {
+			continue
+		}
+		j := x[i+1] - x[i]
+		if j < 0 {
+			j = -j
+		}
+		hist[j]++
+		n++
+		if j > 2 {
+			big++
+		}
+	}
+	var ks []int
+	for k := range hist {
+		ks = append(ks, k)
+	}
+	sort.Ints(ks)
+	fmt.Printf("JUMPS between neighbouring periods (minutes the gap between two buses changes): %d boundaries, %d over 2 min; by size:", n, big)
+	for _, k := range ks {
+		fmt.Printf(" %d:%d", k, hist[k])
+	}
+	fmt.Println()
+	fmt.Println()
 }
 
 func loadOffsets(p *wait.Problem, path string) []int {

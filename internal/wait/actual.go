@@ -16,16 +16,6 @@ const StrandedWait = 180 * 60
 // difference in [-2M, 2M] count, so the set does not change with the offsets.
 // It returns the connections kept and those measured at no shift.
 func (p *Problem) ActualTables(days []*DayData, routes *Names, lookback, penalty int32) (kept, known0 int64) {
-	v := map[string]int32{}
-	for i, n := range p.Names {
-		v[n] = int32(i)
-	}
-	vr := func(r int32) int32 {
-		if x, ok := v[routes.Name(r)]; ok {
-			return x
-		}
-		return -1
-	}
 	W := 4*p.M + 1
 	type part struct {
 		tab                       map[[2]int32][]int64
@@ -51,7 +41,7 @@ func (p *Problem) ActualTables(days []*DayData, routes *Names, lookback, penalty
 						continue
 					}
 				}
-				ok := true
+				ok, prom0 := true, int32(-1)
 				for j := 0; j < W && ok; j++ {
 					k := (j + 2*p.M) % W // no shift first
 					delta := int32((k - 2*p.M) * 60)
@@ -62,6 +52,7 @@ func (p *Problem) ActualTables(days []*DayData, routes *Names, lookback, penalty
 					}
 					if j == 0 {
 						pt.known0++
+						prom0 = o.Prom
 					}
 					w := o.Actual
 					if w < 0 {
@@ -81,7 +72,7 @@ func (p *Problem) ActualTables(days []*DayData, routes *Names, lookback, penalty
 				for k := range row {
 					row[k] *= wt
 				}
-				a, c := vr(d.Lines[cn.Feeder].Route), vr(cn.To.route)
+				a, c := p.VarOf(d, routes, cn.Feeder), p.VarOf(d, routes, prom0)
 				if a < 0 && c < 0 {
 					pt.fixed += row[2*p.M]
 					continue
@@ -138,15 +129,14 @@ func (p *Problem) ActualTables(days []*DayData, routes *Names, lookback, penalty
 // shifted by its own route's offset, over the connections ActualTables keeps. It returns the
 // objective's seconds (without Fixed) and, over the same set, actual seconds and riders reached
 // before and after. A check that the tables match a direct rescore.
-func (p *Problem) CheckActual(days []*DayData, routes *Names, lookback, penalty int32, x []int) (obj int64, act [2]int64, reached [2]int64) {
-	off := map[int32]int32{}
-	for i, n := range p.Names {
-		if id, ok := routes.Lookup(n); ok {
-			off[id] = int32(x[i] * 60)
-		}
-	}
+func (p *Problem) CheckActual(days []*DayData, routes *Names, lookback, penalty int32, x []int) (obj int64, act [2]int64, reached [2]int64, unknown int64) {
 	for _, d := range days {
-		o := func(i int32) int32 { return off[d.Lines[i].Route] }
+		o := func(i int32) int32 {
+			if v := p.VarOf(d, routes, i); v >= 0 {
+				return int32(x[v] * 60)
+			}
+			return 0
+		}
 		s1, a1 := d.Shifted(o, o)
 		for i := range d.Conns {
 			cn := &d.Conns[i]
@@ -166,7 +156,7 @@ func (p *Problem) CheckActual(days []*DayData, routes *Names, lookback, penalty 
 			if !ok {
 				continue
 			}
-			fo := off[d.Lines[cn.Feeder].Route]
+			fo := o(cn.Feeder)
 			b := d.ActualWait(cn, d.Sched, d.Act, 0, 0, p.Limit, lookback)
 			a := d.ActualWait(cn, s1, a1, fo, fo, p.Limit, lookback)
 			for k, w := range []Outcome{b, a} {
@@ -175,10 +165,11 @@ func (p *Problem) CheckActual(days []*DayData, routes *Names, lookback, penalty 
 					reached[k]++
 				}
 			}
-			if !a.Known {
-				panic("kept connection unknown after shift")
+			if !a.Known { // with periods a neighbouring period's departures move apart
+				unknown++
+				continue
 			}
-			if !p.movable(routes, d.Lines[cn.Feeder].Route) && !p.movable(routes, cn.To.route) {
+			if p.VarOf(d, routes, cn.Feeder) < 0 && p.VarOf(d, routes, d.Promised(cn)) < 0 {
 				continue // in Fixed
 			}
 			w := a.Actual
@@ -193,10 +184,4 @@ func (p *Problem) CheckActual(days []*DayData, routes *Names, lookback, penalty 
 		}
 	}
 	return
-}
-
-func (p *Problem) movable(routes *Names, r int32) bool {
-	n := routes.Name(r)
-	i := sort.SearchStrings(p.Names, n)
-	return i < len(p.Names) && p.Names[i] == n
 }

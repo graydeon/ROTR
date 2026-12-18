@@ -19,12 +19,18 @@ type Problem struct {
 	M     int      // largest offset, minutes
 	Limit int32    // waits are capped here, seconds
 	Pairs []Pair
-	Fixed int64     // seconds waited on connections between routes that do not move
-	Conns int64     // connections scored (weighted: the sum of their weights)
-	Hold  []bool    // routes held at zero (Restrict); nil: none
-	by    [][]int32 // pairs touching each variable
-	out   [][]edge  // x[a] - x[to] <= s
-	in    [][]edge  // x[from] - x[a] <= s
+	Fixed int64  // seconds waited on connections between routes that do not move
+	Conns int64  // connections scored (weighted: the sum of their weights)
+	Hold  []bool // routes held at zero (Restrict); nil: none
+	// Periods: a variable per route and weekday period (route index * NPeriods + period), the
+	// period of the trip's start. A connection's departing variable is that of the departure
+	// promised at no shift; departures of a neighbouring period move with it in the tables (the
+	// report shifts every line by its own trip's offset).
+	Periods bool
+	base    map[string]int32
+	by      [][]int32 // pairs touching each variable
+	out     [][]edge  // x[a] - x[to] <= s
+	in      [][]edge  // x[from] - x[a] <= s
 }
 
 // Pair sums the connections from route A onto route B; -1 is a route that does not move.
@@ -55,12 +61,64 @@ func NewProblem(d *DayData, routes *Names, b *Blocks, minLayover int32, M int, l
 	for i, n := range p.Names {
 		v[n] = int32(i)
 	}
-	vr := func(route int32) int32 {
-		if x, ok := v[routes.Name(route)]; ok {
-			return x
+	p.base = v
+	p.tables(d, routes)
+	p.vehicles(b, v, minLayover)
+	return p
+}
+
+// NPeriods is the number of weekday periods (Period).
+const NPeriods = 5
+
+// NewPeriodProblem is NewProblem with an offset per route and period, and no vehicle limits:
+// a ceiling experiment only. With jump >= 0, neighbouring periods of a route differ by at most jump minutes.
+func NewPeriodProblem(d *DayData, routes *Names, b *Blocks, M int, limit int32, jump int) *Problem {
+	p := &Problem{M: M, Limit: limit, Periods: true, base: map[string]int32{}}
+	var rs []string
+	for _, t := range b.Trips {
+		if _, ok := p.base[t.Route]; !ok {
+			p.base[t.Route] = 0
+			rs = append(rs, t.Route)
 		}
+	}
+	sort.Strings(rs)
+	for i, r := range rs {
+		p.base[r] = int32(i)
+		for k := 0; k < NPeriods; k++ {
+			p.Names = append(p.Names, fmt.Sprintf("%s@%d", r, k))
+		}
+	}
+	p.tables(d, routes)
+	n := len(p.Names)
+	p.out, p.in = make([][]edge, n), make([][]edge, n)
+	if jump >= 0 {
+		for i := range rs {
+			for k := 0; k+1 < NPeriods; k++ {
+				a, c := int32(i*NPeriods+k), int32(i*NPeriods+k+1)
+				p.out[a] = append(p.out[a], edge{c, jump})
+				p.in[c] = append(p.in[c], edge{a, jump})
+				p.out[c] = append(p.out[c], edge{a, jump})
+				p.in[a] = append(p.in[a], edge{c, jump})
+			}
+		}
+	}
+	return p
+}
+
+// VarOf is the variable that moves a line, -1 if it does not move.
+func (p *Problem) VarOf(d *DayData, routes *Names, line int32) int32 {
+	b, ok := p.base[routes.Name(d.Lines[line].Route)]
+	if !ok {
 		return -1
 	}
+	if !p.Periods {
+		return b
+	}
+	return b*NPeriods + int32(Period(d.TripStart(line)))
+}
+
+func (p *Problem) tables(d *DayData, routes *Names) {
+	M, limit := p.M, p.Limit
 	idx := map[[2]int32]int{}
 	for i := range d.Conns {
 		cn := &d.Conns[i]
@@ -73,7 +131,7 @@ func NewProblem(d *DayData, routes *Names, b *Blocks, minLayover int32, M int, l
 				continue
 			}
 		}
-		a, c := vr(d.Lines[cn.Feeder].Route), vr(cn.To.route)
+		a, c := p.VarOf(d, routes, cn.Feeder), p.VarOf(d, routes, d.Promised(cn))
 		p.Conns += wt
 		if a < 0 && c < 0 {
 			p.Fixed += wt * int64(d.SchedWait(cn, 0, limit))
@@ -92,6 +150,9 @@ func NewProblem(d *DayData, routes *Names, b *Blocks, minLayover int32, M int, l
 		}
 	}
 	p.index()
+}
+
+func (p *Problem) vehicles(b *Blocks, v map[string]int32, minLayover int32) {
 	n := len(p.Names)
 	p.out, p.in = make([][]edge, n), make([][]edge, n)
 	best := map[[2]int32]int{}
@@ -116,7 +177,6 @@ func NewProblem(d *DayData, routes *Names, b *Blocks, minLayover int32, M int, l
 		p.out[k[0]] = append(p.out[k[0]], edge{k[1], best[k]})
 		p.in[k[1]] = append(p.in[k[1]], edge{k[0], best[k]})
 	}
-	return p
 }
 
 func (p *Problem) index() {
