@@ -63,10 +63,10 @@ class Trip:
 class Timetable:
     """The trips of one feed that run on the given dates, for the given route types."""
 
-    def __init__(self, path, dates, route_types=("3",)):
+    def __init__(self, path, dates, route_types=("3",)):  # route_types None: every route
         self.version = next((v for v, in read(path, "feed_info.txt", "feed_version")), "")
         self.routes = {r: short for r, short, kind in read(path, "routes.txt", "route_id", "route_short_name", "route_type")
-                       if kind in route_types}
+                       if route_types is None or kind in route_types}
         self.directions = {(r, name): d for r, d, name in read(path, "directions.txt", "route_id", "direction_id", "direction")}
         services = active_services(path, dates)
         wanted = set().union(*services.values())

@@ -14,12 +14,17 @@ import (
 // None marks an empty time.
 const None = -1 << 31
 
-// Quality of a log line.
+// Quality of a log line. Predicted (a live feed's last prediction before the stop was passed)
+// is used like Measured; reports name which of the two they read.
 const (
 	Measured int8 = iota
 	Estimated
 	Missing
+	Predicted
 )
+
+// Kinds names the qualities, by value.
+var Kinds = [...]string{"measured", "estimated", "missing", "predicted"}
 
 // Line is one line of the event log: a vehicle at a stop.
 type Line struct {
@@ -125,6 +130,8 @@ func (lr *LogReader) ReadDay(out []Line, routes, stops, trips *Names) ([]Line, e
 			l.Q = Estimated
 		case "missing":
 			l.Q = Missing
+		case "predicted":
+			l.Q = Predicted
 		default:
 			return out, fmt.Errorf("%s: quality %q", lr.name, f[9])
 		}

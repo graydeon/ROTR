@@ -1,10 +1,23 @@
 """rotr command line."""
 import argparse
+import datetime
 import gzip
 import os
 import sys
 
-from . import __version__, boston
+from . import __version__, boston, feed
+
+
+def days(args):
+    """['2026-11-16..2026-11-18', '2026-11-20'] -> ['20261116', '20261117', '20261118', '20261120']"""
+    out = []
+    for a in args:
+        lo, _, hi = a.partition("..")
+        d, end = datetime.date.fromisoformat(lo), datetime.date.fromisoformat(hi or lo)
+        while d <= end:
+            out.append(d.strftime("%Y%m%d"))
+            d += datetime.timedelta(1)
+    return out
 
 
 def main(argv=None):
@@ -19,7 +32,14 @@ def main(argv=None):
                        description="Write the rotr event log for MBTA LAMP subway on-time performance files, "
                                    "one Parquet file per service day. Needs pyarrow: pip install \"rotr[subway]\".")
     s.add_argument("history", nargs="+", help="YYYY-MM-DD-subway-on-time-performance-v1.parquet")
-    for x in (b, s):
+    f = sub.add_parser("feed", help="an agency's archived live feed (gtfsrt.io) to the event log",
+                       description="Write the rotr event log for an agency's service days from the gtfsrt.io archive of "
+                                   "its live feed. Times are the feed's last prediction before each stop was passed, "
+                                   "marked 'predicted'. Feeds and timetables are downloaded into the cache. "
+                                   "Needs pyarrow: pip install \"rotr[subway]\".")
+    f.add_argument("agency", choices=sorted(feed.AGENCIES))
+    f.add_argument("dates", nargs="+", help="service days: YYYY-MM-DD, or a range YYYY-MM-DD..YYYY-MM-DD")
+    for x in (b, s, f):
         x.add_argument("-o", "--out", default="-", help="event log, tab separated; .gz is compressed (default: stdout)")
         x.add_argument("--cache", default=os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "rotr"),
                        help="where timetables are kept (default: %(default)s)")
@@ -28,13 +48,15 @@ def main(argv=None):
     if a.cmd == "subway":
         from . import subway as mod
     else:
-        mod = boston
+        mod = feed if a.cmd == "feed" else boston
+    go = (lambda out: feed.run(a.agency, days(a.dates), out, a.cache)) if a.cmd == "feed" else \
+        (lambda out: mod.run(a.history, out, a.cache))
     if a.out == "-":
-        n = mod.run(a.history, sys.stdout, a.cache)
+        n = go(sys.stdout)
     else:
         opener = gzip.open if a.out.endswith(".gz") else open
         with opener(a.out, "wt", encoding="utf-8", newline="") as out:
-            n = mod.run(a.history, out, a.cache)
+            n = go(out)
     print(mod.summary(n), file=sys.stderr)
 
 

@@ -1,0 +1,14 @@
+[
+ {
+  "schedule_url": "http://web.mta.info/developers/data/nyct/subway/google_transit.zip",
+  "base64url": "aHR0cDovL3dlYi5tdGEuaW5mby9kZXZlbG9wZXJzL2RhdGEvbnljdC9zdWJ3YXkvZ29vZ2xlX3RyYW5zaXQuemlw",
+  "versions": [
+   {
+    "_feed_digest": "v1:1dc7e489680466a686e596346b20608f8ff8b7763050b20b2c49d244c10efc43",
+    "date_retrieved": "2026-10-29T05:43:51Z",
+    "feed_start_date": "20261101",
+    "feed_end_date": "20270515"
+   }
+  ]
+ }
+]

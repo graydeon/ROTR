@@ -1,0 +1,14 @@
+[
+ {
+  "schedule_url": "https://svc.metrotransit.org/mtgtfs/gtfs.zip",
+  "base64url": "aHR0cHM6Ly9zdmMubWV0cm90cmFuc2l0Lm9yZy9tdGd0ZnMvZ3Rmcy56aXA",
+  "versions": [
+   {
+    "_feed_digest": "v1:fff4ec47b59ef59a325094619410917aaf3952cc4cf3612268e36d0f9e72cb53",
+    "date_retrieved": "2026-11-15T05:13:44Z",
+    "feed_start_date": "20261114",
+    "feed_end_date": "20270101"
+   }
+  ]
+ }
+]

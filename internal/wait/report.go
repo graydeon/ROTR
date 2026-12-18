@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 )
 
 func mins(sum, n int64) string {
@@ -82,24 +83,49 @@ func diff(g *Group) float64 {
 	return float64(g.SumActual-g.SumSched) / float64(g.N) / 60
 }
 
+// Observed names the lines with a time: "measured" (recorded), "predicted" (from a live feed), or both.
+func (c *Calc) Observed() string {
+	switch m, p := c.Kinds[Measured], c.Kinds[Predicted]; {
+	case p == 0:
+		return "measured"
+	case m == 0:
+		return "predicted"
+	}
+	return "measured or predicted (MIXED)"
+}
+
+// Sources says how many lines of each quality were read.
+func (c *Calc) Sources() string {
+	var parts []string
+	for q, n := range c.Kinds {
+		if n > 0 {
+			parts = append(parts, fmt.Sprintf("%s %d", Kinds[q], n))
+		}
+	}
+	return "log lines: " + strings.Join(parts, ", ") +
+		"; predicted = a live feed's last prediction before the stop was passed, not a recorded time"
+}
+
 // Report writes the results. Minutes, two decimals.
 func (c *Calc) Report(w io.Writer, minStation int64) {
 	s := c.S
 	fmt.Fprintf(w, "service days %d; ready = arrival + min_walk_time + %d s slack, else + min_transfer_time, else + distance at %.1f m/s (at least %d s) + %d s; street radius %.0f m; scheduled waits over %d min dropped\n\n",
 		c.Days, s.Slack, s.WalkSpeed, s.WalkMin, s.Slack, s.Radius, s.MaxWait/60)
-	names := [2]string{"STATION TRANSFERS", "STREET TRANSFERS (mostly estimated bus times)"}
+	fmt.Fprintf(w, "%s\n\n", c.Sources())
+	obs := c.Observed()
+	names := [2]string{"STATION TRANSFERS", "STREET TRANSFERS"}
 	for tier := 0; tier < 2; tier++ {
 		fmt.Fprintf(w, "%s\n", names[tier])
 		fmt.Fprintf(w, "  %-34s %10s  %8s  %8s  %7s  %8s  %8s  %7s  %7s\n", "", "connections", "sched", "actual", "diff", "p90 sch", "p90 act", "missed", "stranded")
-		for q, ql := range []string{"measured", "touching an estimated line"} {
+		for q, ql := range []string{obs, "touching an estimated line"} {
 			row(w, ql, c.sum(tier, q, false))
 			row(w, "  onto routes every 15 min or more", c.sum(tier, q, true))
 		}
 		k := &c.Sched[tier]
 		all := k.N + c.Cut[tier]
 		m, e := c.sum(tier, 0, false), c.sum(tier, 1, false)
-		fmt.Fprintf(w, "  coverage: %d scheduled connections. Measured %d (%s), touching an estimated line %d (%s); not measured: feeder unobserved %d (%s), a departure that might come first missing %d (%s); dropped by the %d-min limit %d (%s)\n",
-			all, m.N+m.Stranded, pct(m.N+m.Stranded, all), e.N+e.Stranded, pct(e.N+e.Stranded, all),
+		fmt.Fprintf(w, "  coverage: %d scheduled connections. %s %d (%s), touching an estimated line %d (%s); not %s: feeder unobserved %d (%s), a departure that might come first missing %d (%s); dropped by the %d-min limit %d (%s)\n",
+			all, obs, m.N+m.Stranded, pct(m.N+m.Stranded, all), e.N+e.Stranded, pct(e.N+e.Stranded, all), obs,
 			c.Unobserved[tier], pct(c.Unobserved[tier], all), c.Unknown[tier], pct(c.Unknown[tier], all),
 			s.MaxWait/60, c.Cut[tier], pct(c.Cut[tier], all))
 		fmt.Fprintf(w, "  every scheduled connection within the limit: %d, average scheduled wait %s min (feeders with no later departure that day: %d)\n",
@@ -144,7 +170,7 @@ func (c *Calc) Report(w io.Writer, minStation int64) {
 		a, b := list[i].g, list[j].g
 		return a.SumActual > b.SumActual || a.SumActual == b.SumActual && list[i].id < list[j].id
 	})
-	fmt.Fprintf(w, "WORST STATIONS (station transfers, measured; most hours waited in the period; at least %d connections)\n", minStation)
+	fmt.Fprintf(w, "WORST STATIONS (station transfers, %s; most hours waited in the period; at least %d connections)\n", c.Observed(), minStation)
 	fmt.Fprintf(w, "  %-34s %10s  %8s  %8s  %8s  %7s  %7s\n", "", "connections", "hours", "sched", "actual", "diff", "missed")
 	for i, x := range list {
 		if i == 15 {

@@ -1,0 +1,15 @@
+[
+ {
+  "url": "https://svc.metrotransit.org/mtgtfs/tripupdates.pb",
+  "base64url": "aHR0cHM6Ly9zdmMubWV0cm90cmFuc2l0Lm9yZy9tdGd0ZnMvdHJpcHVwZGF0ZXMucGI",
+  "agency_id": "metro-transit-mpls",
+  "agency_name": "Metro Transit (Minneapolis)",
+  "system_id": null,
+  "system_name": null,
+  "feed_type": "trip_updates",
+  "date_min": "2026-01-27",
+  "date_max": "2026-12-16",
+  "total_records": 29831784658,
+  "total_bytes": 167196751565
+ }
+]
