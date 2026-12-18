@@ -4,7 +4,40 @@ Route Offset Transfer Retimer.
 
 Takes a transit network's published timetable and its recorded delays, slides whole routes a few minutes earlier or later, and cuts the time riders wait at transfers. No vehicles are added and no frequencies change.
 
-Status: reads Boston's bus and subway history into a common event log, and measures how long riders wait at transfers. The optimizer comes later.
+Status: reads Boston's bus and subway history into a common event log, measures how long riders wait at transfers, and retimes bus routes within vehicle limits. First result, Boston, November 2026: one offset per route removes 0.2% of scheduled transfer waiting, and about half a second per connection against real delays. See [Retiming](#retiming).
+
+## Roadmap
+
+The question rotr is built to answer: how much transfer waiting can be removed without adding vehicles, and how sure can we be?
+
+Done:
+
+- Boston bus and subway history to a common event log.
+- Scheduled and actual waits at transfers, for the whole network.
+- Optimizer within vehicle limits, with random, greedy and exact comparisons and days it has not seen (see Retiming).
+
+Next:
+
+1. **Find where a gain could exist, before building for it.** With no vehicle limits at all, one offset per route gains about 1% on paper and about a second per connection against real delays. So the limit is not the vehicles. For each idea below, first measure the most it could gain with every limit removed, and build only what clears that bar.
+2. **An offset per time of day.** One offset for the whole day cannot line up a route that runs every 10 minutes at rush hour and every 30 at night.
+3. **Rider weights.** Count busy connections more than empty ones, from published ridership.
+4. **Outside judge.** Plan the same trips on the original and the retimed timetable with an independent trip planner.
+5. **New York and Chicago.** Their data is predictions and positions, so arrival times have to be reconstructed first. The same question may have a different answer on a different network.
+
+Vehicle re-assignment was planned as the next step. The no-limits run shows it cannot gain more than that run did, so it waits until one of the ideas above shows a gain worth protecting.
+
+A small gain, shown to be near the limit, counts as a result. So far that is the result for Boston.
+
+## Contents
+
+- [Install](#install)
+- [Boston bus history to the event log](#boston-bus-history-to-the-event-log)
+- [Boston subway history to the event log](#boston-subway-history-to-the-event-log)
+- [Waits at transfers](#waits-at-transfers)
+- [Retiming](#retiming)
+- [Event log](#event-log)
+- [Test](#test)
+- [Versions](#versions)
 
 ## Install
 
@@ -200,28 +233,6 @@ MobilityData's validator (9.0.1) gives both retimed zips exactly the notices and
 
 Reading: the scheduled gain is about 1.4 seconds per connection. On measured connections, real delays shrink it to about half a second. The day-by-day changes run from −0.020 to +0.004 min.
 
-## Roadmap
-
-The question rotr is built to answer: how much transfer waiting can be removed without adding vehicles, and how sure can we be?
-
-Done:
-
-- Boston bus and subway history to a common event log.
-- Scheduled and actual waits at transfers, for the whole network.
-- Optimizer within vehicle limits, with random, greedy and exact comparisons and days it has not seen (see Retiming).
-
-Next:
-
-1. **Find where a gain could exist, before building for it.** With no vehicle limits at all, one offset per route gains about 1% on paper and about a second per connection against real delays. So the limit is not the vehicles. For each idea below, first measure the most it could gain with every limit removed, and build only what clears that bar.
-2. **An offset per time of day.** One offset for the whole day cannot line up a route that runs every 10 minutes at rush hour and every 30 at night.
-3. **Rider weights.** Count busy connections more than empty ones, from published ridership.
-4. **Outside judge.** Plan the same trips on the original and the retimed timetable with an independent trip planner.
-5. **New York and Chicago.** Their data is predictions and positions, so arrival times have to be reconstructed first. The same question may have a different answer on a different network.
-
-Vehicle re-assignment was planned as the next step. The no-limits run shows it cannot gain more than that run did, so it waits until one of the ideas above shows a gain worth protecting.
-
-A small gain, shown to be near the limit, counts as a result. So far that is the result for Boston.
-
 ## Event log
 
 Tab separated, one header line, one line per vehicle at a stop. `.gz` output is compressed.
@@ -252,6 +263,16 @@ The Go tests also check vehicle handoffs and how far routes may move, on a hand-
 Runs on one real day of one route (Silver Line SL3, 2026-11-12) and checks that times keep increasing past midnight, that every matched line has the scheduled time Boston recorded for that trip and stop, that an unobserved trip still appears, and that a made-up trip is flagged rather than matched.
 
 The subway test does the same on the Blue Line, 2026-11-04, and also checks every arrival and departure against the Parquet file and that each ADDED row is either written unmatched or dropped as a repeat. It is skipped without pyarrow.
+
+## Versions
+
+Version numbers are `0.MINOR.PATCH` until the event log format and the commands are frozen, which will be 1.0.0.
+
+- **MINOR** goes up when rotr can do something it could not do before: a new command, a new city, a new kind of result. 0.1.0 was the Boston bus adapter, 0.2.0 the subway adapter and the wait calculator, 0.3.0 the optimizer.
+- **PATCH** goes up for fixes and corrections to what already exists, including a corrected number in a published result.
+- A change that breaks the event log format or a command's options is a MINOR bump before 1.0.0, and is called out in the release notes.
+
+Pushing a tag `vX.Y.Z` publishes that version to PyPI.
 
 ## Licence
 
