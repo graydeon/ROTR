@@ -22,7 +22,7 @@ Almost nothing can be gained by one offset per route, and an exact solver agrees
 
 ## What it does
 
-1. **Reads history into one event log.** One line per vehicle at a stop, the same format for every city. Boston bus and subway so far.
+1. **Reads history into one event log.** One line per vehicle at a stop, the same format for every city. Boston bus and subway from recorded history; New York subway and bus from archived live feeds ([live feeds](https://github.com/graydeon/rotr/blob/main/docs/live-feed.md)).
 2. **Measures waits at transfers.** Scheduled and actual, for the whole network.
 3. **Retimes routes.** One offset per bus route, allowed only if every bus can still reach its next trip. Writes a valid timetable.
 
@@ -59,6 +59,7 @@ More in the [roadmap](https://github.com/graydeon/rotr/blob/main/docs/roadmap.md
 
 - [Boston bus history](https://github.com/graydeon/rotr/blob/main/docs/boston-bus.md)
 - [Boston subway history](https://github.com/graydeon/rotr/blob/main/docs/boston-subway.md)
+- [New York](https://github.com/graydeon/rotr/blob/main/docs/new-york.md)
 - [Event log format](https://github.com/graydeon/rotr/blob/main/docs/event-log.md)
 - [Waits at transfers](https://github.com/graydeon/rotr/blob/main/docs/waits.md)
 - [Retiming](https://github.com/graydeon/rotr/blob/main/docs/retiming.md)
@@ -67,4 +68,4 @@ More in the [roadmap](https://github.com/graydeon/rotr/blob/main/docs/roadmap.md
 
 ## Licence
 
-MIT. Boston data comes from the MBTA and MassDOT under their own terms.
+MIT. Boston data comes from the MBTA and MassDOT under their own terms. New York data is obtained from the MTA under its terms; the MTA makes no claim about its accuracy and does not endorse ROTR.

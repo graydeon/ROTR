@@ -5,6 +5,7 @@ The question ROTR is built to answer: how much transfer waiting can be removed w
 Done:
 
 - Boston bus and subway history to a common event log.
+- Any agency's archived live feed to the same log (`rotr feed`); New York subway and bus checked against [subwaydata.nyc](https://subwaydata.nyc). See [New York](new-york.md).
 - Scheduled and actual waits at transfers, for the whole network.
 - Optimizer within vehicle limits, with random, greedy and exact comparisons and days it has not seen (see [Retiming](retiming.md)).
 
@@ -20,7 +21,7 @@ None reached the bar set before the tests (0.25 min per connection, or 1 point f
 Next:
 
 1. **Outside judge.** Plan the same trips on the original and the retimed timetable with an independent trip planner.
-2. **New York and Chicago.** Their data is predictions and positions, so arrival times have to be reconstructed first. The same question may have a different answer on a different network.
+2. **Chicago.** Its data is predictions and positions too; `rotr feed` needs only its settings.
 3. **Levers not tested here:** per-trip changes, running times, street transfers, other seasons.
 
 Vehicle re-assignment was planned as the next step. The no-limits run shows it cannot gain more than that run did, so it waits until some lever shows a gain worth protecting.
