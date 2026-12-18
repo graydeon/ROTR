@@ -1,4 +1,4 @@
-# rotr
+# ROTR
 
 [![PyPI](https://img.shields.io/pypi/v/rotr)](https://pypi.org/project/rotr/)
 [![Release](https://github.com/graydeon/rotr/actions/workflows/release.yml/badge.svg)](https://github.com/graydeon/rotr/actions/workflows/release.yml)
@@ -8,7 +8,7 @@
 
 Route Offset Transfer Retimer.
 
-How much transfer waiting can a transit network remove by sliding whole routes a few minutes earlier or later, with no extra vehicles? rotr measures the waiting from recorded arrivals, searches for better offsets, and checks the answer on days it has not seen.
+How much transfer waiting can a transit network remove by sliding whole routes a few minutes earlier or later, with no extra vehicles? ROTR measures the waiting from recorded arrivals, searches for better offsets, and checks the answer on days it has not seen.
 
 ## First result: Boston, November 2026
 

@@ -1,6 +1,6 @@
 # Roadmap
 
-The question rotr is built to answer: how much transfer waiting can be removed without adding vehicles, and how sure can we be?
+The question ROTR is built to answer: how much transfer waiting can be removed without adding vehicles, and how sure can we be?
 
 Done:
 
