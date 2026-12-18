@@ -31,6 +31,10 @@ func run(args []string) {
 	outZip := fs.String("retime", "", "write the retimed timetable zip here")
 	export := fs.String("export", "", "write the problem here for an outside solver")
 	free := fs.Bool("no-vehicles", false, "reference only: ignore vehicle blocks entirely (not a feasible timetable)")
+	objective := fs.String("objective", "sched", "ceiling experiment: sched (scheduled waits, one day) or actual (actual waits on the tune days, recorded delays kept)")
+	penalty := fs.Int("miss-penalty", 0, "with -objective actual: minutes added for each missed connection")
+	chk := fs.Bool("check", false, "with -objective actual: rescore the offsets found line by line and compare with the tables")
+	load := fs.String("load", "", "skip the search and report these offsets (a file written by -offsets)")
 	sub := fs.String("sub", "", "comma-separated routes: solve only these, every other route held at zero (with -export, for the exact benchmark)")
 	fs.Parse(args)
 	if len(feeds) == 0 || *blockFeed == "" || *tune == "" || fs.NArg() == 0 {
@@ -76,6 +80,18 @@ func run(args []string) {
 	}
 	fmt.Printf("SETTINGS: minimum layover %d min; a vehicle driving to another stop keeps its whole gap (%s); offsets whole minutes within +-%d; bus routes only, subway fixed; station transfers only; waits capped at %d min (also when nothing leaves later); walk = min_walk_time + %d s, else min_transfer_time, else distance; every connection weighted the same\n",
 		*lay, rule, *M, *limit, s.Slack)
+	if *objective == "actual" {
+		var td []*wait.DayData
+		for _, d := range tuneDays {
+			td = append(td, days[d])
+		}
+		total := p.Conns
+		kept, k0 := p.ActualTables(td, c.Routes, s.Lookback, int32(*penalty*60))
+		fmt.Printf("OBJECTIVE: ACTUAL wait on the %d tune days (each trip's recorded delay kept, waits not capped, stranded counted at 180 min) + %d min per missed connection; measured connections only, and only those measured at every offset difference: %d kept of %d measured at no shift, of %d eligible (%.1f%%)\n",
+			len(td), *penalty, kept, k0, total*int64(len(td)), 100*float64(kept)/float64(total*int64(len(td))))
+	} else if *objective != "sched" {
+		check(fmt.Errorf("-objective: sched or actual"))
+	}
 	fmt.Printf("problem from %s: %d routes movable, %d connections (%d between routes that do not move), %d route pairs\n\n", tuneDays[0], len(p.Names), p.Conns, p.Conns-sumN(p), len(p.Pairs))
 
 	zero := make([]int, len(p.Names))
@@ -98,6 +114,12 @@ func run(args []string) {
 		check(f.Close())
 	}
 
+	if *load != "" {
+		x := loadOffsets(p, *load)
+		fmt.Printf("LOADED offsets from %s (no search); objective %+.3f%% against no change\n\n", *load, 100*float64(p.Score(x)-p.Score(zero))/float64(p.Score(zero)))
+		finish(c, p, b, days, tuneDays, testDays, x, minLay, lim, s.Lookback, "", "", *blockFeed)
+		return
+	}
 	// search
 	base := p.Score(zero)
 	x := append([]int(nil), zero...)
@@ -142,6 +164,20 @@ func run(args []string) {
 	fmt.Println(")")
 	fmt.Println()
 
+	if *objective == "actual" && *chk {
+		var td []*wait.DayData
+		for _, d := range tuneDays {
+			td = append(td, days[d])
+		}
+		obj, act, re := p.CheckActual(td, c.Routes, s.Lookback, int32(*penalty*60), x)
+		fmt.Printf("CHECK: tables say %d s (without fixed %d), rescored %d s; kept set actual over reached %.4f -> %.4f (%d -> %d reached)\n",
+			best-p.Fixed, p.Fixed, obj, float64(act[0])/float64(re[0])/60, float64(act[1])/float64(re[1])/60, re[0], re[1])
+	}
+	finish(c, p, b, days, tuneDays, testDays, x, minLay, lim, s.Lookback, *outOff, *outZip, *blockFeed)
+}
+
+// finish checks the offsets against the vehicles, reports them and writes them out.
+func finish(c *wait.Calc, p *wait.Problem, b *wait.Blocks, days map[string]*wait.DayData, tuneDays, testDays []string, x []int, minLay, lim, lookback int32, outOff, outZip, blockFeed string) {
 	moves(p, x, b, minLay)
 
 	off := map[string]int32{}
@@ -171,10 +207,10 @@ func run(args []string) {
 			byID[id] = v
 		}
 	}
-	report(c, days, tuneDays, testDays, byID, lim, s.Lookback)
+	report(c, days, tuneDays, testDays, byID, lim, lookback)
 
-	if *outOff != "" {
-		f, err := os.Create(*outOff)
+	if outOff != "" {
+		f, err := os.Create(outOff)
 		check(err)
 		fmt.Fprintln(f, "route\toffset_min")
 		for i, v := range x {
@@ -182,21 +218,21 @@ func run(args []string) {
 		}
 		check(f.Close())
 	}
-	if *outZip != "" {
+	if outZip != "" {
 		only := map[string]bool{}
 		for _, t := range b.Trips {
 			only[t.ID] = true
 		}
-		moved, err := wait.Retime(*blockFeed, *outZip, off, only)
+		moved, err := wait.Retime(blockFeed, outZip, off, only)
 		check(err)
-		fmt.Printf("retimed timetable: %s (%d stop times moved: trips running on %s only; other service days unchanged)\n", *outZip, moved, b.Date)
+		fmt.Printf("retimed timetable: %s (%d stop times moved: trips running on %s only; other service days unchanged)\n", outZip, moved, b.Date)
 		day, _ := time.Parse("20060102", b.Date)
 		for i := 0; i < 7; i++ { // the week from the tuned day: every day type shares some trips' services
 			date := day.AddDate(0, 0, i).Format("20060102")
-			ob, err := wait.ReadBlocks(*blockFeed, date)
+			ob, err := wait.ReadBlocks(blockFeed, date)
 			check(err)
 			ob.Station = b.Station
-			rb, err := wait.ReadBlocks(*outZip, date)
+			rb, err := wait.ReadBlocks(outZip, date)
 			check(err)
 			same, changed, broken, tight := ob.Compare(rb, minLay)
 			fmt.Printf("  read back for %s: %d of %d handoffs pair the same trips, %d gaps changed, %d below the limit, %d overlapping; tightest changed layover at one stop %s\n",
@@ -206,6 +242,24 @@ func run(args []string) {
 			}
 		}
 	}
+}
+
+func loadOffsets(p *wait.Problem, path string) []int {
+	b, err := os.ReadFile(path)
+	check(err)
+	x := make([]int, len(p.Names))
+	for _, ln := range strings.Split(strings.TrimSpace(string(b)), "\n")[1:] {
+		var r string
+		var v int
+		_, err := fmt.Sscanf(strings.ReplaceAll(ln, "\t", " "), "%s %d", &r, &v)
+		check(err)
+		i := sort.SearchStrings(p.Names, r)
+		if i == len(p.Names) || p.Names[i] != r {
+			check(fmt.Errorf("%s: route %s not movable", path, r))
+		}
+		x[i] = v
+	}
+	return x
 }
 
 func sumN(p *wait.Problem) int64 {

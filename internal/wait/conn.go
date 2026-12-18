@@ -107,6 +107,8 @@ type Outcome struct {
 	Sched, Actual int32 // seconds; Actual is -1 when stranded
 	NoNext        bool  // nothing scheduled leaves after ready time that day
 	Known         bool  // measured: feeder and vehicle caught measured, no departure that might come first missing
+	Prom          int32 // line of the promised departure, -1 if none
+	Ready         int32 // actual ready time at the stop of the vehicle caught (or of the promised one if stranded)
 }
 
 // ActualWait measures a connection on departure lists from Shifted, with the feeder moved by
@@ -114,24 +116,28 @@ type Outcome struct {
 // Known follows the calculator's rules for a measured connection.
 func (d *DayData) ActualWait(cn *Conn, sched, act map[rds][]dep, fs, fa, limit, lookback int32) Outcome {
 	f := d.Lines[cn.Feeder]
-	o := Outcome{Sched: limit, Actual: -1}
+	o := Outcome{Sched: limit, Actual: -1, Prom: -1}
 	sa := or(f.SA, f.SD) + fs
 	var p dep
-	pi := -1
+	pi, pw := -1, int32(0)
 	for _, ln := range cn.Links {
 		dd := sched[rds{cn.To, ln.to}]
 		ready := sa + ln.walk
 		if i := first(dd, ready); i >= 0 && (pi < 0 || dd[i].t < p.t) {
-			p, pi = dd[i], i
+			p, pi, pw = dd[i], i, ln.walk
 			o.Sched = min(limit, dd[i].t-ready)
 		}
 	}
 	o.NoNext = pi < 0
+	if pi >= 0 {
+		o.Prom = p.line
+	}
 	aa := or(f.AA, f.AD)
 	if pi < 0 || f.Q != Measured || aa == None {
 		return o
 	}
 	aa += fa
+	o.Ready = aa + pw
 	var cb dep
 	ci, cReady := -1, int32(0)
 	for _, ln := range cn.Links {
@@ -161,6 +167,13 @@ func (d *DayData) ActualWait(cn *Conn, sched, act map[rds][]dep, fs, fa, limit, 
 		o.Actual = cb.t - cReady
 	}
 	return o
+}
+
+// Missed reports whether the rider was ready after the promised vehicle actually left (as the
+// calculator counts it; a stranded rider has missed too). promisedAct is that vehicle's actual
+// departure as it runs after any shift. Only meaningful when o.Known.
+func (o Outcome) Missed(promisedAct int32) bool {
+	return o.Actual < 0 || promisedAct != None && promisedAct < o.Ready
 }
 
 // Route is the departing route's interned id.

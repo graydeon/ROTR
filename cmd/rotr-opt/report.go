@@ -16,13 +16,18 @@ type sums struct {
 	kn               int64      // measured both before and after
 	schedK           [2]int64   // their scheduled waits
 	act, stranded    [2]int64
-	adj, strandedAdj int64 // after, with the delay adjustment
+	adj, strandedAdj int64    // after, with the delay adjustment
+	schedU           [2]int64 // scheduled waits not capped, connections with a later departure only
+	noNextU          int64
+	miss             [2]int64 // measured connections that missed the promised vehicle (stranded included)
+	missAdj          int64
+	histA            [2][]int64 // actual waits of riders reached, by second, capped at 4 h
 	route, stn       map[string]int64
 	routeN, stnN     map[string]int64
 }
 
 func newSums(lim int32) *sums {
-	return &sums{hist: [2][]int64{make([]int64, lim+1), make([]int64, lim+1)},
+	return &sums{hist: [2][]int64{make([]int64, lim+1), make([]int64, lim+1)}, histA: [2][]int64{make([]int64, 4*3600+1), make([]int64, 4*3600+1)},
 		route: map[string]int64{}, stn: map[string]int64{}, routeN: map[string]int64{}, stnN: map[string]int64{}}
 }
 
@@ -75,6 +80,11 @@ func report(c *wait.Calc, days map[string]*wait.DayData, tune, test []string, of
 		}
 		print(c, t, set.name, set.days, lim)
 		fmt.Printf("  actual change by day, min per measured connection reached (recorded delay / adjusted): %s\n\n", strings.Join(per, "; "))
+		fmt.Printf("  SUMMARY\t%s\tmeasured %d of %d (%.1f%%)\tactual %.4f\t%.4f\tmissed %.3f\t%.3f\tstranded %d\t%d\tp90 %.2f\t%.2f\tadjusted %.4f\t%.3f\n\n",
+			set.name[:4], t.kn, t.eligible, 100*float64(t.kn)/float64(t.eligible),
+			float64(t.act[0])/float64(t.kn-t.stranded[0])/60, float64(t.act[1])/float64(t.kn-t.stranded[1])/60,
+			100*float64(t.miss[0])/float64(t.kn), 100*float64(t.miss[1])/float64(t.kn), t.stranded[0], t.stranded[1],
+			p90(t.histA[0]), p90(t.histA[1]), float64(t.adj)/float64(t.kn-t.strandedAdj)/60, 100*float64(t.missAdj)/float64(t.kn))
 	}
 }
 
@@ -116,6 +126,12 @@ func add(t *sums, c *wait.Calc, d *wait.DayData, off map[int32]int32, med map[[2
 				t.noNext[k]++
 			}
 		}
+		t.schedU[0] += int64(b.Sched)
+		if u := d.SchedWait(cn, fo-off[cn.To.Route()], 1<<30); u == 1<<30 {
+			t.noNextU++
+		} else {
+			t.schedU[1] += int64(u)
+		}
 		ch := int64(a.Sched - b.Sched)
 		for _, r := range []int32{f.Route, cn.To.Route()} {
 			t.route[c.Routes.Name(r)] += ch
@@ -130,11 +146,28 @@ func add(t *sums, c *wait.Calc, d *wait.DayData, off map[int32]int32, med map[[2
 				t.kn++
 				t.schedK[0] += int64(b.Sched)
 				t.schedK[1] += int64(a.Sched)
+				pa := func(o wait.Outcome, by func(int32) int32) int32 {
+					l := d.Lines[o.Prom]
+					if v := or(l.AD, l.AA); v != wait.None {
+						return v + by(o.Prom)
+					}
+					return wait.None
+				}
+				if b.Missed(pa(b, none)) {
+					t.miss[0]++
+				}
+				if a.Missed(pa(a, o)) {
+					t.miss[1]++
+				}
+				if x.Missed(pa(x, adj)) {
+					t.missAdj++
+				}
 				for k, w := range []wait.Outcome{b, a} {
 					if w.Actual < 0 {
 						t.stranded[k]++
 					} else {
 						t.act[k] += int64(w.Actual)
+						t.histA[k][min(w.Actual, 4*3600)]++
 					}
 				}
 				if x.Actual < 0 {
@@ -176,6 +209,8 @@ func print(c *wait.Calc, t *sums, name string, ds []string, lim int32) {
 	m := func(s, n int64) float64 { return float64(s) / float64(n) / 60 }
 	fmt.Printf("%s: %v\n", name, ds)
 	fmt.Printf("  SCHEDULED, every eligible station connection (%d; eligible: something leaves within %d min at the timetable as it stands; after a shift waits are capped there):\n", t.n, lim/60)
+	fmt.Printf("    at the %d-min cap: %d -> %d; NOT CAPPED (nothing leaving later that day left out: %d): %.4f -> %.4f min (%+.3f%%)\n", lim/60, t.hist[0][lim], t.hist[1][lim],
+		t.noNextU, m(t.schedU[0], t.n), m(t.schedU[1], t.n-t.noNextU), 100*(float64(t.schedU[1])/float64(t.n-t.noNextU)/(float64(t.schedU[0])/float64(t.n))-1))
 	fmt.Printf("    average %.4f -> %.4f min (%+.4f, %+.3f%%); p90 %.2f -> %.2f min; no later departure that day %d -> %d\n",
 		m(t.sched[0], t.n), m(t.sched[1], t.n), m(t.sched[1]-t.sched[0], t.n), 100*float64(t.sched[1]-t.sched[0])/float64(t.sched[0]),
 		p90(t.hist[0]), p90(t.hist[1]), t.noNext[0], t.noNext[1])
@@ -187,6 +222,8 @@ func print(c *wait.Calc, t *sums, name string, ds []string, lim int32) {
 	fmt.Printf("    their scheduled waits: %.4f -> %.4f min (%+.4f)\n", m(t.schedK[0], k), m(t.schedK[1], k), m(t.schedK[1]-t.schedK[0], k))
 	fmt.Printf("    before %s\n    after  %s  (recorded delay kept)\n    after  %s  (delay moved with the route's typical delay at the new time)\n",
 		act(t.act[0], t.stranded[0]), act(t.act[1], t.stranded[1]), act(t.adj, t.strandedAdj))
+	fmt.Printf("    missed the promised vehicle (stranded included): %.3f%% -> %.3f%% (adjusted %.3f%%); actual p90 of riders reached %.2f -> %.2f min\n",
+		100*float64(t.miss[0])/float64(k), 100*float64(t.miss[1])/float64(k), 100*float64(t.missAdj)/float64(k), p90(t.histA[0]), p90(t.histA[1]))
 	worst := func(sum, n map[string]int64, label string, name func(string) string) {
 		type kv struct {
 			k string
