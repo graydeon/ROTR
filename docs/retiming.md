@@ -22,14 +22,56 @@ Actual times after a shift: the trip's recorded delay applied to the shifted sch
 
 **Boston, November 2026.** Settings: minimum layover 3 min, offsets within ±15 min, subway fixed, station transfers, waits capped at 60 min, every connection weighted the same. Offsets chosen on Mon to Thu 2, 3, 4, 5, 16, 17 November and tested on 18, 19, 23, 24, 25, 30 November. All twelve days run one bus timetable (checked trip by trip), so scheduled waits are the same on both halves. Only actual waits test days the search has not seen. December history is not published yet.
 
-| Vehicle rule | Scheduled, all 289,117 eligible connections a day | Actual, measured, test days | Routes moved (only in a linked group) |
-|---|---|---|---|
-| Stop id must match | 11.1785 → 11.1549 min (−0.21%) | 13.5068 → 13.4986 (−0.008 min) | 68 of 153 (48) |
-| Same station counts | 11.1785 → 11.1429 (−0.32%) | 13.5127 → 13.4907 (−0.022) | 112 (74) |
-| No vehicle limits (reference, not feasible) | 11.1785 → 11.0423 (−1.22%) | 13.5512 → 13.5344 (−0.017) | 143 |
+| Vehicle rule | Scheduled, all 289,117 eligible connections a day | Scheduled, not capped | Actual, measured, test days | Missed, test days | Routes moved (only in a linked group) |
+|---|---|---|---|---|---|
+| Stop id must match | 11.1785 → 11.1549 min (−0.21%) | −0.23% | 13.5068 → 13.4986 (−0.008 min) | 15.05% → 15.12% | 68 of 153 (48) |
+| Same station counts | 11.1785 → 11.1429 (−0.32%) | −0.35% | 13.5127 → 13.4907 (−0.022) | 15.06% → 15.12% | 112 (74) |
+| No vehicle limits (reference, not feasible) | 11.1785 → 11.0423 (−1.22%) | −0.84% | 13.5512 → 13.5344 (−0.017) | 15.08% → 15.43% | 143 |
+
+**Correction (0.3.1).** The 60-minute cap flatters the no-vehicle-limits row: the search moved some connections past the cap, where they cost nothing more. "Not capped" scores the same offsets with no cap and leaves out connections with nothing later that day: 60 a day under the stop rule, 78 under the station rule, 302 with no vehicle limits. The two valid timetables barely change. The no-limits reference falls from −1.22% to −0.84%.
+
+**Missed connections** (measured, test days): the rider was ready after the promised vehicle actually left; stranded riders count as missed. Measured: 61.5% to 62.1% of eligible connections. All three sets of offsets raise the rate slightly. The search does not aim at it.
 
 Baselines, stop rule: random feasible offsets are all worse than no change (+0.20% to +0.82%). Greedy reaches −0.14%.
 On the 14 bus routes at Ruggles, with every other route held at zero, OR-Tools CP-SAT (`bench/exact.py`) proves the optimum under both vehicle rules, and the Go search finds the same offsets: no move under the stop rule, two routes under the station rule. Without vehicle limits, CP-SAT's best answer after 10 minutes uses the same 12 offsets as the Go search. It does not prove them optimal: its bound would allow up to about twice that gain on those routes.
 MobilityData's validator (9.0.1) gives both retimed zips exactly the notices and counts of the original feed. The retimed zip moves only trips that run on the tuned weekday. Other service days keep their times, because their blocks were not checked.
 
 Reading: the scheduled gain is about 1.4 seconds per connection. On measured connections, real delays shrink it to about half a second. The day-by-day changes run from −0.020 to +0.004 min.
+
+**Does a route's delay stay the same when it moves?** Measured on the 12 days, bus lines with a recorded time, 15-minute slots with at least 40 lines: a route's median delay changes by a median of 54 s (p90 171 s) from one slot to the next, and by 51 s (p90 164 s) between the same slot on tune and test days. So neighbouring quarter-hours differ about as much as one week from the next. There is a drift at the rush-hour edges: delay grows by 20 to 35 s per quarter-hour as the morning and evening rush begin, and falls by 15 to 44 s per quarter-hour from 17:45 to 18:45. The second run moves each trip's delay by that drift. On the test days it gives −0.010 min (stop rule), −0.019 (station rule) and −0.004 (no vehicle limits), against −0.008, −0.022 and −0.017 with the recorded delay kept.
+
+## Limits of this result
+
+- One offset per route for the whole day.
+- Every connection weighted the same; how many riders make each transfer is not published.
+- Subway times fixed; only bus routes move.
+- No change to single trips, running times or the number of buses.
+- Measured connections lean toward longer waits: their average scheduled wait is 12.6 min, against 11.2 for every eligible connection.
+- One month of data: 12 November 2026 weekdays, one bus timetable.
+- Station transfers only.
+
+## Ceiling tests
+
+Each idea run with no vehicle limits at all, so none of these is a valid timetable. The number is the most the idea could gain in this setting. Same 12 days and split, offsets within ±15 min, station transfers. Actual waits are on measured connections only (about 61% of eligible connections), and every gain is against the timetable as it stands. Bar set before building any of them: at least 0.25 min per connection on the test days, or 1 point fewer missed connections, keeping at least half the tune-day gain, with no more stranded riders.
+
+| Idea | Tune days | Test days | Test days better | Missed, test |
+|---|---|---|---|---|
+| One offset per route, aimed at scheduled waits (0.3.0) | −0.011 | −0.017 | 4 of 6 | 15.08% → 15.43% |
+| A: aimed at actual waits (recorded delays, no cap) | −0.158 | −0.068 | 6 of 6 | 15.08% → 15.09% |
+| A: actual waits + 5 min per missed connection | −0.168 | −0.088 | 6 of 6 | 15.09% → 15.07% |
+| A: actual waits + 15 min per missed connection | −0.158 | −0.080 | 6 of 6 | 15.09% → 14.98% |
+| C: an offset per period, actual + 5 min, jumps ≤ 2 min | −0.252 | −0.108 | 6 of 6 | 15.08% → 15.06% |
+| C: the same, jumps ≤ 5 min | −0.300 | −0.148 | 6 of 6 | 15.09% → 15.00% |
+
+Minutes per measured connection reached. Aiming at actual waits makes scheduled waits worse (+0.8% to +1.3%) and strands 120 to 220 more riders over the six test days.
+
+**A: actual waits and missed connections** (`-objective actual -miss-penalty N`). The search scores each offset on the tune days' recorded delays. Its set is the connections measured at every offset difference (881,033 of 1,097,621 measured at no shift). Actual waits are not capped here, because a cap lets the search push waits past it for free. A stranded rider counts as 180 min. Penalties of 0, 5, 10 and 15 min per missed connection were run. None makes the average worse, and the largest cut in misses on the test days is 0.1 point.
+
+**B: rider weights** (`-weights`). Route-to-route transfer counts are not published. The weights are a proxy built from the agency's open data (CC0): bus boardings and alightings by trip and stop, Fall 2025; rail by period and station, Fall 2019, the latest CC0 rail release, scaled per line to Fall 2025 with the monthly ridership by line. For a transfer from A onto B at a station in a period, the weight is A's alightings there times B's share of the station's boardings, spread over that period's connections. It treats every alighting rider at a station as a possible transfer, so it is a rough stand-in, not a count. On weighted minutes, the best test-day gain is −0.04 (actual waits, penalty 0), against −0.15 on the tune days, and unweighted waits get slightly worse. The weights change which routes move: weighted and equal-weight runs agree on only 15 to 16 of 153 offsets.
+
+**C: an offset per route and period** (`-periods`, `-jump`). Five weekday periods, from the agency's Service Delivery Policy (December 2025, Table 1), merged: before 9:00, 9:00 to 13:30, 13:30 to 16:00, 16:00 to 18:30, after 18:30. A trip's period is its start time. The search's tables are approximate at period boundaries, where neighbouring trips move by different amounts. The reported results score every trip at its own offset, which is exact. With no cap on the jump between periods, the search exploits that approximation and the test days get worse. So the cap is part of the result; the no-cap ceiling is at least the best capped one. Jumps of up to 2 min: −0.108 on the test days; up to 5 min: −0.148; up to 10 min: −0.088, where the tables are 1% off.
+
+**D: all three together** (periods, proxy weights, actual waits with a 5-minute miss penalty). Weighted, test days: −0.052 (jumps ≤ 2 min), −0.060 (≤ 5), −0.015 (≤ 10), against −0.20 to −0.23 on the tune days.
+
+Reading: for Boston bus routes on these 12 November weekdays, with these levers, no ceiling reaches the bar. The largest gain on days the search has not seen is 0.15 minutes per measured connection, with no vehicle limits.
+

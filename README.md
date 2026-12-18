@@ -48,11 +48,10 @@ Where the data comes from and what each command prints is in the docs below.
 
 ## Roadmap
 
-1. **Measure the ceiling before building.** For each idea, find the most it could gain with every limit removed.
-2. **An offset per time of day**, since a route's frequency changes through the day.
-3. **Rider weights**, so busy connections count more.
-4. **An independent trip planner as outside judge.**
-5. **New York and Chicago.**
+Ceilings measured with no vehicle limits, for Boston bus routes on 12 November 2026 weekdays: aiming at real delays and missed connections, rider weights, an offset per time of day, and all three together. None reached the bar set beforehand ([results](docs/retiming.md#ceiling-tests)).
+
+1. **An independent trip planner as outside judge.**
+2. **New York and Chicago.**
 
 More in the [roadmap](https://github.com/graydeon/rotr/blob/main/docs/roadmap.md).
 
