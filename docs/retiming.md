@@ -75,3 +75,36 @@ Minutes per measured connection reached. Aiming at actual waits makes scheduled 
 
 Reading: for Boston bus routes on these 12 November weekdays, with these levers, no ceiling reaches the bar. The largest gain on days the search has not seen is 0.15 minutes per measured connection, with no vehicle limits.
 
+
+## Single trips
+
+Published retiming moves single trips by a minute or two, not whole routes. `rotr-opt trips` measures the most that could gain, as a ceiling: no vehicle limits, so **none of these is a valid timetable**.
+
+```
+rotr-opt trips -gtfs ... -tune DATES -test DATES -tiers hub,street -rare [-objective buffer] [-positions] LOGS
+```
+
+- Every bus trip may move as a whole by −3 to +3 whole minutes. Running times do not change. Rail does not move.
+- Kept even here, because they are part of the idea: the gap between neighbouring trips of a route and direction changes by at most 2 minutes; a move is rejected if it strands more riders or loses a last connection of the day.
+- A trip is named across days by route, direction, first stop and scheduled start (trip ids change from one weekly timetable to the next).
+- Every trip is a free variable, so fitting noise is the main risk. A move is kept only if it lowers the objective in total and on at least two thirds of the tune days.
+- Objectives: plain (average actual wait on the tune days), and buffered (a wait under 3 minutes beyond the walk earns nothing, and each missed connection costs 5 minutes).
+- Each connection keeps a window of departures wide enough that no set of moves can make the rider use one outside it, so scoring is exact. Every run rescores the test days with the wait calculator on departures shifted trip by trip; all runs agreed on every connection.
+
+**Minneapolis.** Tuned on 31 Monday-to-Thursday days, 8 September to 29 October 2026; tested on 19, 2 November to 3 December without Thanksgiving. One fall timetable throughout (weekly edits of a few trips). Predicted times: 60% of tune-day visits, 72% of test-day visits. Minutes per connection reached:
+
+| Scope | Objective | Tune | Test | Test days better (range) | Missed, test | Stranded, test |
+|---|---|---|---|---|---|---|
+| Onto routes every 15 min or less often, hub and street | plain | −0.166 | **−0.108** | 19 of 19 (−0.136 to −0.090) | 6.44% → 6.46% | 19,278 → 17,466 |
+| the same | buffered | −0.163 | −0.103 | 19 of 19 (−0.133 to −0.085) | 6.44% → 6.40% | 19,278 → 17,471 |
+| Hub tier, every route | plain | −0.154 | −0.101 | 19 of 19 (−0.118 to −0.080) | 8.21% → 8.20% | 9,698 → 8,919 |
+| the same | buffered | −0.152 | −0.100 | 19 of 19 (−0.122 to −0.079) | 8.21% → 8.07% | 9,698 → 8,974 |
+| Whole network, hub and street | plain | −0.123 | −0.078 | 19 of 19 | 8.41% → 8.40% | 19,279 → 17,415 |
+
+Connections with predicted times on the test days: 5.96 M (slow scope), 3.53 M (hub tier). Scheduled waits fall 0.2% to 0.4%.
+
+With positioned times added (MIXED: positions read closer to the arrival, predictions to the departure; a larger set, 8.84 M and 5.27 M test connections), the test-day gain is −0.18 (slow, plain), −0.17 (slow, buffered), −0.16 (hub, plain) and −0.16 (hub, buffered), with misses at most 0.23 points lower. Not comparable to the rows above.
+
+**Controls.** Twenty sets of random allowed moves make waits worse: +0.05 to +0.14 min on the test days. Searching on tune days whose delays were swapped at random between trips of the same route and direction still finds −0.073 on the test days, two thirds of the real −0.108. So most of the gain is a route's typical lateness (a running-time correction), not timing between particular trips; the trip-specific part is about 0.035 min.
+
+**Reading.** For Minneapolis on these dates, single-trip moves of up to 3 minutes, with no vehicle limits, gain at most 0.11 minutes per connection on days the search had not seen (0.18 with positions mixed in), and cut missed connections by at most 0.14 points. That is below the bar (0.25 min, or 1 point fewer misses). Stranded riders fall in every run. The vehicle rule was not added, and Boston and New York were not run.

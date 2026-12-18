@@ -34,21 +34,23 @@ The MTA runs much of the subway on a supplemented timetable for planned work. Th
 
 ## Waits at transfers
 
-Every day of November 2026. Station transfers are subway to subway (no bus stop has a parent station in the MTA timetable). Street transfers are any two routes within 250 m.
+Every day of November 2026. Station transfers are subway to subway (no bus stop has a parent station in the MTA timetable). The bus timetable marks no stations, so it gets the hub tier: stops within 150 m of timing points of two or more routes (2,154 hub stops; subway stations are in a separate timetable, so they do not make bus stops hubs). Street transfers are any other two routes within 250 m.
 
-| | Station | Street |
-|---|---|---|
-| Connections with predicted times | 3,839,152 (30.5% of scheduled) | 88,968,779 (45.0%) |
-| Scheduled wait | 5.34 min | 10.51 min |
-| Actual wait | 5.79 min | 11.72 min |
-| Missed connections | 15.7% | 18.1% |
-| Onto routes every 15 min or less often (every scheduled connection) | 12.4% | 47.9% |
+| | Station | Hub (bus) | Street |
+|---|---|---|---|
+| Connections with predicted times | 3,839,152 (30.5% of scheduled) | 22,988,401 (50.4%) | 76,476,140 (44.3%) |
+| Scheduled wait | 5.34 min | 10.67 min | 10.46 min |
+| Actual wait | 5.79 min | 11.85 min | 11.68 min |
+| Missed connections | 15.7% | 18.1% | 17.9% |
+| Onto routes every 15 min or less often (every scheduled connection) | 12.4% | 56.1% | 46.6% |
+
+27.6% of scheduled station connections are dropped by the 60-minute limit (Boston: 5.2%). Checked on 18 November: they are onto routes that call at a stop only part of the day, such as late-night locals (2, 4, A, D, E, N), peak-direction expresses (FX, 6X, 7X, Z) and a few W trips. A route seen at a stop that day counts as a possible transfer there, so the share is large; the averages are not affected.
 
 Settings as in [waits](waits.md): ready = arrival + walk + 30 s; waits over 60 min dropped.
 
 ## Retiming
 
-One offset per bus route, subway fixed, scored on station and street transfers (`rotr-opt run -street`). Offsets chosen on 2, 3, 4, 5, 16 and 17 November, tested on 18, 19, 23, 24, 25 and 30 November, as for Boston. 345 bus routes, 7.2 million connections a day.
+One offset per bus route, subway fixed, scored on station and street transfers (`rotr-opt run -street`, 0.4.0, before the hub tier). Offsets chosen on 2, 3, 4, 5, 16 and 17 November, tested on 18, 19, 23, 24, 25 and 30 November, as for Boston. 345 bus routes, 7.2 million connections a day.
 
 | Test days | Strict vehicle rule | No vehicle limits (reference only) |
 |---|---|---|
