@@ -34,6 +34,7 @@ func run(args []string) {
 	objective := fs.String("objective", "sched", "ceiling experiment: sched (scheduled waits, one day) or actual (actual waits on the tune days, recorded delays kept)")
 	penalty := fs.Int("miss-penalty", 0, "with -objective actual: minutes added for each missed connection")
 	chk := fs.Bool("check", false, "with -objective actual: rescore the offsets found line by line and compare with the tables")
+	weights := fs.String("weights", "", "ceiling experiment: weight connections by this proxy ridership table (station route dir period ons offs)")
 	load := fs.String("load", "", "skip the search and report these offsets (a file written by -offsets)")
 	sub := fs.String("sub", "", "comma-separated routes: solve only these, every other route held at zero (with -export, for the exact benchmark)")
 	fs.Parse(args)
@@ -63,6 +64,16 @@ func run(args []string) {
 			check(fmt.Errorf("no lines for %s", d))
 		}
 	}
+	if *weights != "" {
+		r, err := wait.ReadRidership(*weights)
+		check(err)
+		for _, date := range append(append([]string{}, tuneDays...), testDays...) {
+			n, riders := c.Weigh(days[date], r, lim)
+			if date == tuneDays[0] {
+				fmt.Printf("WEIGHTS (PROXY, a rough stand-in for transfer counts): %s; %d connections weighted on %s, carrying %.0f riders\n", *weights, n, date, riders)
+			}
+		}
+	}
 	b, err := wait.ReadBlocks(*blockFeed, strings.ReplaceAll(tuneDays[0], "-", ""))
 	check(err)
 	b.Station = *station
@@ -78,8 +89,8 @@ func run(args []string) {
 	if *free {
 		rule = "NO VEHICLE LIMITS: reference only, not a feasible timetable"
 	}
-	fmt.Printf("SETTINGS: minimum layover %d min; a vehicle driving to another stop keeps its whole gap (%s); offsets whole minutes within +-%d; bus routes only, subway fixed; station transfers only; waits capped at %d min (also when nothing leaves later); walk = min_walk_time + %d s, else min_transfer_time, else distance; every connection weighted the same\n",
-		*lay, rule, *M, *limit, s.Slack)
+	fmt.Printf("SETTINGS: minimum layover %d min; a vehicle driving to another stop keeps its whole gap (%s); offsets whole minutes within +-%d; bus routes only, subway fixed; station transfers only; waits capped at %d min (also when nothing leaves later); walk = min_walk_time + %d s, else min_transfer_time, else distance; %s\n",
+		*lay, rule, *M, *limit, s.Slack, map[bool]string{true: "every connection weighted the same", false: "connections WEIGHTED by proxy ridership (unweighted results reported beside)"}[*weights == ""])
 	if *objective == "actual" {
 		var td []*wait.DayData
 		for _, d := range tuneDays {

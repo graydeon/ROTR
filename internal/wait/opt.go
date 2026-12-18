@@ -20,7 +20,7 @@ type Problem struct {
 	Limit int32    // waits are capped here, seconds
 	Pairs []Pair
 	Fixed int64     // seconds waited on connections between routes that do not move
-	Conns int64     // connections scored
+	Conns int64     // connections scored (weighted: the sum of their weights)
 	Hold  []bool    // routes held at zero (Restrict); nil: none
 	by    [][]int32 // pairs touching each variable
 	out   [][]edge  // x[a] - x[to] <= s
@@ -67,10 +67,16 @@ func NewProblem(d *DayData, routes *Names, b *Blocks, minLayover int32, M int, l
 		if !d.Eligible(cn, limit) {
 			continue
 		}
+		wt := int64(1)
+		if d.W != nil {
+			if wt = d.W[i]; wt == 0 {
+				continue
+			}
+		}
 		a, c := vr(d.Lines[cn.Feeder].Route), vr(cn.To.route)
-		p.Conns++
+		p.Conns += wt
 		if a < 0 && c < 0 {
-			p.Fixed += int64(d.SchedWait(cn, 0, limit))
+			p.Fixed += wt * int64(d.SchedWait(cn, 0, limit))
 			continue
 		}
 		k, ok := idx[[2]int32{a, c}]
@@ -82,7 +88,7 @@ func NewProblem(d *DayData, routes *Names, b *Blocks, minLayover int32, M int, l
 		pr := &p.Pairs[k]
 		pr.N++
 		for dm := -2 * M; dm <= 2*M; dm++ {
-			pr.Tab[dm+2*M] += int64(d.SchedWait(cn, int32(dm*60), limit))
+			pr.Tab[dm+2*M] += wt * int64(d.SchedWait(cn, int32(dm*60), limit))
 		}
 	}
 	p.index()

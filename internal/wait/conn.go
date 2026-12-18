@@ -19,6 +19,7 @@ type DayData struct {
 	Lines      []Line
 	Sched, Act map[rds][]dep
 	Conns      []Conn
+	W          []int64 // weight of each connection (Weigh); nil: every connection the same
 }
 
 // Prepare lists the station connections of one day of lines.

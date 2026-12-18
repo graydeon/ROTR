@@ -21,7 +21,10 @@ type sums struct {
 	noNextU          int64
 	miss             [2]int64 // measured connections that missed the promised vehicle (stranded included)
 	missAdj          int64
-	histA            [2][]int64 // actual waits of riders reached, by second, capped at 4 h
+	histA            [2][]int64
+	wn, wkn          int64    // weighted (thousandths of a proxy rider): every eligible, measured
+	wsched, wact     [2]int64 // weighted scheduled waits (every eligible), actual waits (measured, reached)
+	wreach, wmiss    [2]int64 // actual waits of riders reached, by second, capped at 4 h
 	route, stn       map[string]int64
 	routeN, stnN     map[string]int64
 }
@@ -75,7 +78,11 @@ func report(c *wait.Calc, days map[string]*wait.DayData, tune, test []string, of
 		for _, date := range set.days {
 			one := newSums(lim)
 			add(one, c, days[date], off, med, lim, lookback)
-			per = append(per, fmt.Sprintf("%s %+.4f/%+.4f", date[5:], one.reachedDiff(false), one.reachedDiff(true)))
+			wd := ""
+			if one.wn != one.n*1000 {
+				wd = fmt.Sprintf("/w%+.4f", (float64(one.wact[1])/float64(one.wreach[1])-float64(one.wact[0])/float64(one.wreach[0]))/60)
+			}
+			per = append(per, fmt.Sprintf("%s %+.4f/%+.4f%s", date[5:], one.reachedDiff(false), one.reachedDiff(true), wd))
 			add(t, c, days[date], off, med, lim, lookback)
 		}
 		print(c, t, set.name, set.days, lim)
@@ -85,6 +92,11 @@ func report(c *wait.Calc, days map[string]*wait.DayData, tune, test []string, of
 			float64(t.act[0])/float64(t.kn-t.stranded[0])/60, float64(t.act[1])/float64(t.kn-t.stranded[1])/60,
 			100*float64(t.miss[0])/float64(t.kn), 100*float64(t.miss[1])/float64(t.kn), t.stranded[0], t.stranded[1],
 			p90(t.histA[0]), p90(t.histA[1]), float64(t.adj)/float64(t.kn-t.strandedAdj)/60, 100*float64(t.missAdj)/float64(t.kn))
+		if t.wn != t.n*1000 {
+			fmt.Printf("  WSUMMARY\t%s\tmeasured weight %.1f%%\tactual %.4f\t%.4f\tmissed %.3f\t%.3f\tsched %.4f\t%.4f\n\n", set.name[:4], 100*float64(t.wkn)/float64(t.wn),
+				float64(t.wact[0])/float64(t.wreach[0])/60, float64(t.wact[1])/float64(t.wreach[1])/60, 100*float64(t.wmiss[0])/float64(t.wkn), 100*float64(t.wmiss[1])/float64(t.wkn),
+				float64(t.wsched[0])/float64(t.wn)/60, float64(t.wsched[1])/float64(t.wn)/60)
+		}
 	}
 }
 
@@ -126,6 +138,10 @@ func add(t *sums, c *wait.Calc, d *wait.DayData, off map[int32]int32, med map[[2
 				t.noNext[k]++
 			}
 		}
+		wt := d.Weight(i)
+		t.wn += wt
+		t.wsched[0] += wt * int64(b.Sched)
+		t.wsched[1] += wt * int64(a.Sched)
 		t.schedU[0] += int64(b.Sched)
 		if u := d.SchedWait(cn, fo-off[cn.To.Route()], 1<<30); u == 1<<30 {
 			t.noNextU++
@@ -153,11 +169,20 @@ func add(t *sums, c *wait.Calc, d *wait.DayData, off map[int32]int32, med map[[2
 					}
 					return wait.None
 				}
+				t.wkn += wt
+				for k, w := range []wait.Outcome{b, a} {
+					if w.Actual >= 0 {
+						t.wact[k] += wt * int64(w.Actual)
+						t.wreach[k] += wt
+					}
+				}
 				if b.Missed(pa(b, none)) {
 					t.miss[0]++
+					t.wmiss[0] += wt
 				}
 				if a.Missed(pa(a, o)) {
 					t.miss[1]++
+					t.wmiss[1] += wt
 				}
 				if x.Missed(pa(x, adj)) {
 					t.missAdj++
@@ -224,6 +249,13 @@ func print(c *wait.Calc, t *sums, name string, ds []string, lim int32) {
 		act(t.act[0], t.stranded[0]), act(t.act[1], t.stranded[1]), act(t.adj, t.strandedAdj))
 	fmt.Printf("    missed the promised vehicle (stranded included): %.3f%% -> %.3f%% (adjusted %.3f%%); actual p90 of riders reached %.2f -> %.2f min\n",
 		100*float64(t.miss[0])/float64(k), 100*float64(t.miss[1])/float64(k), 100*float64(t.missAdj)/float64(k), p90(t.histA[0]), p90(t.histA[1]))
+	if t.wn != t.n*1000 {
+		fmt.Printf("  WEIGHTED by proxy ridership (rough stand-in; not comparable with the unweighted numbers): %.0f riders a day over these days\n", float64(t.wn)/1000/float64(len(ds)))
+		fmt.Printf("    scheduled %.4f -> %.4f min (%+.3f%%); measured %.1f%% of weight: actual %.4f -> %.4f min (%+.4f); missed %.3f%% -> %.3f%%\n",
+			m(t.wsched[0], t.wn), m(t.wsched[1], t.wn), 100*(float64(t.wsched[1])/float64(t.wsched[0])-1), 100*float64(t.wkn)/float64(t.wn),
+			m(t.wact[0], t.wreach[0]), m(t.wact[1], t.wreach[1]), m(t.wact[1], t.wreach[1])-m(t.wact[0], t.wreach[0]),
+			100*float64(t.wmiss[0])/float64(t.wkn), 100*float64(t.wmiss[1])/float64(t.wkn))
+	}
 	worst := func(sum, n map[string]int64, label string, name func(string) string) {
 		type kv struct {
 			k string

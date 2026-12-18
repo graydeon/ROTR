@@ -28,9 +28,9 @@ func (p *Problem) ActualTables(days []*DayData, routes *Names, lookback, penalty
 	}
 	W := 4*p.M + 1
 	type part struct {
-		tab                 map[[2]int32][]int64
-		n                   map[[2]int32]int64
-		fixed, kept, known0 int64
+		tab                       map[[2]int32][]int64
+		n                         map[[2]int32]int64
+		fixed, kept, known0, wsum int64
 	}
 	parts := make([]part, len(days))
 	var wg sync.WaitGroup
@@ -44,6 +44,12 @@ func (p *Problem) ActualTables(days []*DayData, routes *Names, lookback, penalty
 				cn := &d.Conns[i]
 				if !d.Eligible(cn, p.Limit) {
 					continue
+				}
+				wt := int64(1)
+				if d.W != nil {
+					if wt = d.W[i]; wt == 0 {
+						continue
+					}
 				}
 				ok := true
 				for j := 0; j < W && ok; j++ {
@@ -71,6 +77,10 @@ func (p *Problem) ActualTables(days []*DayData, routes *Names, lookback, penalty
 					continue
 				}
 				pt.kept++
+				pt.wsum += wt
+				for k := range row {
+					row[k] *= wt
+				}
 				a, c := vr(d.Lines[cn.Feeder].Route), vr(cn.To.route)
 				if a < 0 && c < 0 {
 					pt.fixed += row[2*p.M]
@@ -92,7 +102,9 @@ func (p *Problem) ActualTables(days []*DayData, routes *Names, lookback, penalty
 	wg.Wait()
 	all, n := map[[2]int32][]int64{}, map[[2]int32]int64{}
 	p.Fixed = 0
+	var wsum int64
 	for _, pt := range parts {
+		wsum += pt.wsum
 		p.Fixed += pt.fixed
 		kept += pt.kept
 		known0 += pt.known0
@@ -117,7 +129,7 @@ func (p *Problem) ActualTables(days []*DayData, routes *Names, lookback, penalty
 	for _, k := range keys {
 		p.Pairs = append(p.Pairs, Pair{A: k[0], B: k[1], N: n[k], Tab: all[k]})
 	}
-	p.Conns = kept
+	p.Conns = wsum
 	p.index()
 	return kept, known0
 }
@@ -140,6 +152,12 @@ func (p *Problem) CheckActual(days []*DayData, routes *Names, lookback, penalty 
 			cn := &d.Conns[i]
 			if !d.Eligible(cn, p.Limit) {
 				continue
+			}
+			wt := int64(1)
+			if d.W != nil {
+				if wt = d.W[i]; wt == 0 {
+					continue
+				}
 			}
 			ok := true
 			for k := -2 * p.M; k <= 2*p.M && ok; k++ {
@@ -171,7 +189,7 @@ func (p *Problem) CheckActual(days []*DayData, routes *Names, lookback, penalty 
 			if a.Missed(or(pl.AD, pl.AA) + o(a.Prom)) {
 				w += penalty
 			}
-			obj += int64(w)
+			obj += wt * int64(w)
 		}
 	}
 	return
