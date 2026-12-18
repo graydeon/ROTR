@@ -55,7 +55,7 @@ Where the data comes from and what each command prints is in the docs below.
 
 1. **An independent trip planner as outside judge** of a retimed timetable.
 2. **Chicago.**
-3. **Running-time changes**: most of the single-trip gain in Minneapolis looks like one.
+3. **Holding rules and running-time changes**, tested as ceilings first.
 
 More in the [roadmap](https://github.com/graydeon/rotr/blob/main/docs/roadmap.md).
 

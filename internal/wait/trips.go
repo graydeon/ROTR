@@ -29,8 +29,9 @@ type TConn struct {
 	Day       int16
 	F         int32 // feeder trip variable, -1 if fixed
 	S, A      []tcand
-	SEnd      bool // the scheduled window reaches the last departure of the day
-	SchedOnly bool // scheduled side only: for the last-connection rule and scheduled waits
+	SEnd      bool  // the scheduled window reaches the last departure of the day
+	SchedOnly bool  // scheduled side only: for the last-connection rule and scheduled waits
+	Stop      int32 // the feeder's stop
 }
 
 // TripVars are the movable trips.
@@ -178,7 +179,7 @@ func (m *TripModel) Add(c *Calc, d *DayData, varOf func(line int32) int32, sc Tr
 			continue
 		}
 		f := d.Lines[cn.Feeder]
-		t := TConn{Day: di, F: varOf(cn.Feeder), SchedOnly: !o.Known}
+		t := TConn{Day: di, F: varOf(cn.Feeder), SchedOnly: !o.Known, Stop: f.Stop}
 		sa := or(f.SA, f.SD)
 		aa := or(f.AA, f.AD)
 		t.S, t.SEnd = window(d.Sched, cn, sa, S, func(line, walk int32) (int32, int32) {
@@ -444,33 +445,52 @@ type TripDay struct {
 func (m *TripModel) Sum(x []int8) []TripDay {
 	out := make([]TripDay, len(m.Days))
 	for i := range m.Conns {
-		t := &m.Conns[i]
-		o := m.eval(t, x)
-		s := &out[t.Day]
-		s.SchedN++
-		if o.noNext {
-			s.NoNext++
-		} else {
-			s.SchedSum += int64(o.sched)
-		}
-		if t.SchedOnly {
-			continue
-		}
-		s.N++
-		if o.wait < 0 {
-			s.Stranded++
-		} else {
-			s.Reached++
-			s.SumWait += int64(o.wait)
-		}
-		if o.missKnown || o.wait < 0 {
-			s.MissKnown++
-			if o.missed {
-				s.Missed++
-			}
-		}
+		m.Conns[i].add(m, &out[m.Conns[i].Day], x)
 	}
 	return out
+}
+
+// SumBy gives each group's totals per day under x; group returns -1 to leave a connection out.
+func (m *TripModel) SumBy(x []int8, group func(t *TConn) int32) map[int32][]TripDay {
+	out := map[int32][]TripDay{}
+	for i := range m.Conns {
+		t := &m.Conns[i]
+		g := group(t)
+		if g < 0 {
+			continue
+		}
+		if out[g] == nil {
+			out[g] = make([]TripDay, len(m.Days))
+		}
+		t.add(m, &out[g][t.Day], x)
+	}
+	return out
+}
+
+func (t *TConn) add(m *TripModel, s *TripDay, x []int8) {
+	o := m.eval(t, x)
+	s.SchedN++
+	if o.noNext {
+		s.NoNext++
+	} else {
+		s.SchedSum += int64(o.sched)
+	}
+	if t.SchedOnly {
+		return
+	}
+	s.N++
+	if o.wait < 0 {
+		s.Stranded++
+	} else {
+		s.Reached++
+		s.SumWait += int64(o.wait)
+	}
+	if o.missKnown || o.wait < 0 {
+		s.MissKnown++
+		if o.missed {
+			s.Missed++
+		}
+	}
 }
 
 // CheckTrips rescores a day's model connections with the calculator's own ActualWait on departure

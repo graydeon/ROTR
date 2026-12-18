@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"flag"
 	"fmt"
+	"math"
 	"math/rand"
 	"os"
 	"sort"
@@ -28,7 +30,10 @@ func trips(args []string) {
 	head := fs.Int("headway", 2, "largest change of the gap between neighbouring trips of a route and direction, minutes")
 	majority := fs.Float64("majority", 2.0/3, "a move must lower the objective on at least this share of tune days")
 	sweeps := fs.Int("sweeps", 10, "most passes over the trips")
-	control := fs.String("control", "", "random: score random allowed moves instead of searching; shuffle: search on tune days whose delays are swapped between trips of a route and direction")
+	control := fs.String("control", "", "random: score random allowed moves instead of searching; shuffle: search on tune days whose delays are swapped between trips of a route and direction; zeromean: search on tune days with each route, direction and period's mean delay over the tune days removed; zeromean-stop: the same per stop; schedule: search on tune days where every observed vehicle ran exactly to the timetable")
+	load := fs.String("load", "", "score these moves (trip key, minutes) instead of searching")
+	loadRoutes := fs.String("load-routes", "", "score these route offsets (route, minutes; a header line) instead of searching: every trip of the route moves")
+	byHub := fs.String("by-hub", "", "write test-day totals per hub and day here, hub connections only, before and after the moves")
 	draws := fs.Int("draws", 20, "with -control random: draws")
 	seed := fs.Int64("seed", 1, "random seed")
 	out := fs.String("moves", "", "write the moves here (trip key, minutes)")
@@ -68,9 +73,27 @@ func trips(args []string) {
 		}
 		return m
 	}
+	want := func(ds []string) map[string]bool {
+		w := map[string]bool{}
+		for _, d := range ds {
+			w[d] = true
+		}
+		return w
+	}
 	rng := rand.New(rand.NewSource(*seed))
 	tv := &wait.TripVars{Index: map[string]int32{}}
 	stopNames := c.StopNs
+	loaded := *load != "" || *loadRoutes != ""
+	var lmoves map[string]int8 // trip key or route -> minutes
+	if loaded {
+		lmoves = readMoves(*load + *loadRoutes)
+	}
+	var means map[dkey]*dsum
+	byStop := *control == "zeromean-stop"
+	if *control == "zeromean" || byStop {
+		means = map[dkey]*dsum{}
+		check(wait.Days(c, fs.Args(), want(tuneDays), func(date string, lines []wait.Line, n int) { addDelays(means, lines, n, byStop) }))
+	}
 	day := func(m *wait.TripModel, create, shuffle bool) func(string, []wait.Line, int) {
 		return func(date string, lines []wait.Line, n int) {
 			for _, l := range lines {
@@ -78,6 +101,16 @@ func trips(args []string) {
 			}
 			if shuffle {
 				shuffleDelays(lines, rng)
+			}
+			if means != nil {
+				zeroMean(means, lines, n, byStop)
+			}
+			if *control == "schedule" && create {
+				for i := range lines {
+					if l := &lines[i]; wait.Observed(l.Q) {
+						l.AA, l.AD = l.SA, l.SD
+					}
+				}
 			}
 			keys := c.TripKeys(lines, n, stopNames)
 			vars := make([]int32, n)
@@ -93,13 +126,6 @@ func trips(args []string) {
 			}, sc, true)
 		}
 	}
-	want := func(ds []string) map[string]bool {
-		w := map[string]bool{}
-		for _, d := range ds {
-			w[d] = true
-		}
-		return w
-	}
 	mt := newModel()
 	check(wait.Days(c, fs.Args(), want(tuneDays), day(mt, true, *control == "shuffle")))
 	if len(mt.Days) != len(tuneDays) {
@@ -107,8 +133,23 @@ func trips(args []string) {
 	}
 	tv.Link()
 	mt.V = tv
-	x0 := make([]int8, len(tv.Keys))
 	x := make([]int8, len(tv.Keys))
+	// grow gives variables made since x was sized their loaded move.
+	grow := func() {
+		for v := len(x); v < len(tv.Keys); v++ {
+			x = append(x, 0)
+		}
+		if loaded {
+			for v, k := range tv.Keys {
+				if mv, ok := lmoves[k]; ok {
+					x[v] = mv
+				} else if mv, ok := lmoves["route:"+tv.Route[v]]; ok {
+					x[v] = mv
+				}
+			}
+		}
+	}
+	grow()
 
 	fmt.Printf("SINGLE-TRIP CEILING (NOT A VALID TIMETABLE: no vehicle limits). Each bus trip moves as a whole by whole minutes within +-%d; neighbouring trips of a route and direction keep their gap within %d min; a move must lower the objective in total and on at least %.0f%% of tune days, strand no more riders and lose no last connection of the day\n",
 		*move, *head, 100**majority)
@@ -122,10 +163,20 @@ func trips(args []string) {
 	if *control == "shuffle" {
 		fmt.Printf("CONTROL: tune-day delays swapped at random between trips of the same route and direction, each day\n")
 	}
+	if means != nil {
+		fmt.Printf("CONTROL: tune-day delays with the mean delay over the tune days removed per route, direction, period (by trip start: before 9:00, 9:00-13:30, 13:30-16:00, 16:00-18:30, after)%s; %s\n",
+			map[bool]string{true: " and stop", false: ""}[byStop], meanSummary(means))
+	}
+	if *control == "schedule" {
+		fmt.Printf("CONTROL: tune days with every observed vehicle on time (actual = scheduled)\n")
+	}
+	if loaded {
+		fmt.Printf("LOADED: moves from %s%s, no search\n", *load, *loadRoutes)
+	}
 	fmt.Printf("trips that may move: %d (bus trips seen on the tune days); tune connections %d (%d with actual times)\n", len(tv.Keys), len(mt.Conns), countKnown(mt))
 
 	mt.Index(x)
-	if *control != "random" {
+	if *control != "random" && !loaded {
 		order := make([]int32, len(tv.Keys))
 		for i := range order {
 			order[i] = int32(i)
@@ -142,8 +193,9 @@ func trips(args []string) {
 		keys := c.TripKeys(lines, n, stopNames)
 		vars := make([]int32, n)
 		for i, k := range keys {
-			vars[i] = tv.Var(c, k, false)
+			vars[i] = tv.Var(c, k, loaded)
 		}
+		grow()
 		d := c.Prepare(date, lines, n, sc.Street, sc.Hub)
 		varOf := func(line int32) int32 {
 			if t := d.Lines[line].Trip; t >= 0 {
@@ -161,6 +213,7 @@ func trips(args []string) {
 		}
 	}))
 	fmt.Printf("test connections %d (%d with actual times)\n\n", len(ms.Conns), countKnown(ms))
+	x0 := make([]int8, len(tv.Keys))
 
 	if *control == "random" {
 		var tu, te []float64
@@ -197,6 +250,9 @@ func trips(args []string) {
 	fmt.Println()
 	summary("TUNE DAYS", mt, x0, x)
 	summary("TEST DAYS (not seen by the search)", ms, x0, x)
+	if *byHub != "" {
+		writeHubs(*byHub, c, ms, x0, x)
+	}
 	if *out != "" {
 		f, err := os.Create(*out)
 		check(err)
@@ -327,4 +383,160 @@ func shuffleDelays(lines []wait.Line, rng *rand.Rand) {
 			}
 		}
 	}
+}
+
+// readMoves reads lines of trip key (or route) and minutes; a route line is keyed "route:" + route.
+// A first line whose minutes do not parse is a header.
+func readMoves(path string) map[string]int8 {
+	b, err := os.ReadFile(path)
+	check(err)
+	out := map[string]int8{}
+	for i, ln := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		f := strings.Split(ln, "\t")
+		var v int
+		if _, err := fmt.Sscan(f[len(f)-1], &v); err != nil || len(f) != 2 {
+			if i == 0 {
+				continue
+			}
+			check(fmt.Errorf("%s line %d: %q", path, i+1, ln))
+		}
+		k := f[0]
+		if !strings.Contains(k, "|") {
+			k = "route:" + k
+		}
+		out[k] = int8(v)
+	}
+	return out
+}
+
+// The zero-mean control: each line's delay minus the mean delay of its group over the tune days.
+// Group: route, direction, period of the trip's scheduled start (wait.Period), and with byStop the stop.
+type dkey struct {
+	route, stop int32
+	dir, period int8
+}
+
+type dsum struct {
+	a, d   float64 // sums of arrival and departure delays, s
+	na, nd int64
+}
+
+func delayKeys(lines []wait.Line, ntrips int, byStop bool) []dkey {
+	start := make([]int32, ntrips)
+	pos := make([]int32, ntrips)
+	for i := range pos {
+		pos[i] = 1 << 30
+	}
+	for _, l := range lines {
+		if l.Trip >= 0 && l.Pos < pos[l.Trip] {
+			pos[l.Trip], start[l.Trip] = l.Pos, or(l.SD, l.SA)
+		}
+	}
+	keys := make([]dkey, len(lines))
+	for i, l := range lines {
+		if l.Trip < 0 {
+			keys[i].route = -1
+			continue
+		}
+		k := dkey{route: l.Route, stop: -1, dir: l.Dir, period: int8(wait.Period(start[l.Trip]))}
+		if byStop {
+			k.stop = l.Stop
+		}
+		keys[i] = k
+	}
+	return keys
+}
+
+func addDelays(sums map[dkey]*dsum, lines []wait.Line, ntrips int, byStop bool) {
+	for i, k := range delayKeys(lines, ntrips, byStop) {
+		l := lines[i]
+		if k.route < 0 || !wait.Observed(l.Q) {
+			continue
+		}
+		s := sums[k]
+		if s == nil {
+			s = &dsum{}
+			sums[k] = s
+		}
+		if sa := or(l.SA, l.SD); l.AA != wait.None && sa != wait.None {
+			s.a += float64(l.AA - sa)
+			s.na++
+		}
+		if sd := or(l.SD, l.SA); l.AD != wait.None && sd != wait.None {
+			s.d += float64(l.AD - sd)
+			s.nd++
+		}
+	}
+}
+
+func zeroMean(sums map[dkey]*dsum, lines []wait.Line, ntrips int, byStop bool) {
+	for i, k := range delayKeys(lines, ntrips, byStop) {
+		l := &lines[i]
+		s := sums[k]
+		if k.route < 0 || s == nil || !wait.Observed(l.Q) {
+			continue
+		}
+		if l.AA != wait.None && s.na > 0 {
+			l.AA -= int32(math.Round(s.a / float64(s.na)))
+		}
+		if l.AD != wait.None && s.nd > 0 {
+			l.AD -= int32(math.Round(s.d / float64(s.nd)))
+		}
+	}
+}
+
+// meanSummary describes the means removed, weighted by lines.
+func meanSummary(sums map[dkey]*dsum) string {
+	var ms []float64
+	var n, abs float64
+	for _, s := range sums {
+		if s.nd > 0 {
+			m := s.d / float64(s.nd)
+			ms = append(ms, m)
+			n += float64(s.nd)
+			abs += math.Abs(m) * float64(s.nd)
+		}
+	}
+	sort.Float64s(ms)
+	if len(ms) == 0 {
+		return "no groups"
+	}
+	return fmt.Sprintf("%d groups; departure-delay mean removed: median group %+.0f s, p10 %+.0f, p90 %+.0f, mean absolute over lines %.0f s",
+		len(ms), ms[len(ms)/2], ms[len(ms)/10], ms[len(ms)*9/10], abs/n)
+}
+
+// writeHubs writes, per hub and test day, the totals of the hub connections before and after.
+func writeHubs(path string, c *wait.Calc, m *wait.TripModel, x0, x []int8) {
+	g := c.HubGroups()
+	group := func(t *wait.TConn) int32 {
+		if int(t.Stop) < len(g) {
+			return g[t.Stop]
+		}
+		return -1
+	}
+	a, b := m.SumBy(x0, group), m.SumBy(x, group)
+	stops := map[int32]int{}
+	for _, h := range g {
+		if h >= 0 {
+			stops[h]++
+		}
+	}
+	hubs := make([]int32, 0, len(a))
+	for h := range a {
+		hubs = append(hubs, h)
+	}
+	sort.Slice(hubs, func(i, j int) bool { return hubs[i] < hubs[j] })
+	f, err := os.Create(path)
+	check(err)
+	w := bufio.NewWriter(f)
+	fmt.Fprintln(w, "hub\tname\tstops\tdate\tsched_n\tn\treached0\twait0\tmissed0\tmissknown0\tstranded0\treached1\twait1\tmissed1\tmissknown1\tstranded1")
+	for _, h := range hubs {
+		for i, d := range m.Days {
+			p, q := a[h][i], b[h][i]
+			fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", c.StopNs.Name(h), c.StopName(h), stops[h], d,
+				p.SchedN, p.N, p.Reached, p.SumWait, p.Missed, p.MissKnown, p.Stranded, q.Reached, q.SumWait, q.Missed, q.MissKnown, q.Stranded)
+		}
+	}
+	check(w.Flush())
+	check(f.Close())
 }

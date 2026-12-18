@@ -105,6 +105,20 @@ Connections with predicted times on the test days: 5.96 M (slow scope), 3.53 M (
 
 With positioned times added (MIXED: positions read closer to the arrival, predictions to the departure; a larger set, 8.84 M and 5.27 M test connections), the test-day gain is −0.18 (slow, plain), −0.17 (slow, buffered), −0.16 (hub, plain) and −0.16 (hub, buffered), with misses at most 0.23 points lower. Not comparable to the rows above.
 
-**Controls.** Twenty sets of random allowed moves make waits worse: +0.05 to +0.14 min on the test days. Searching on tune days whose delays were swapped at random between trips of the same route and direction still finds −0.073 on the test days, two thirds of the real −0.108. So most of the gain is a route's typical lateness (a running-time correction), not timing between particular trips; the trip-specific part is about 0.035 min.
+**Controls.** Twenty sets of random allowed moves make waits worse: +0.05 to +0.14 min on the test days. The other controls change only what the search sees on the tune days; every one is scored on the same real test days (slow scope, plain objective, predicted times):
+
+| Tune-day delays the search saw | Test | Missed, test | Stranded, test | Scheduled, test | Trips moved |
+|---|---|---|---|---|---|
+| Real | −0.108 | 6.44% → 6.46% | 19,278 → 17,466 | −0.42% | 1,117 |
+| Swapped at random between trips of a route and direction | −0.073 | 6.44% → 6.48% | 19,278 → 18,058 | −0.36% | 806 |
+| Each route's mean delay removed (per route, direction and period of the day) | −0.086 | 6.44% → 6.50% | 19,278 → 18,250 | −0.45% | 1,103 |
+| The same, per stop as well | −0.087 | 6.44% → 6.50% | 19,278 → 18,594 | −0.53% | 1,035 |
+| None: every vehicle on time (the timetable alone) | −0.108 | 6.44% → 6.98% | 19,278 → 19,699 | −1.99% | 2,505 |
+
+Periods by trip start: before 9:00, 9:00 to 13:30, 13:30 to 16:00, 16:00 to 18:30, after 18:30. The mean delay removed is about 2.5 min (median group +152 s). The last row matching the first to the third decimal is a coincidence: per-day changes and riders reached differ, and both runs pass the exact rescore.
+
+So the gain is not a route's typical lateness. A search that sees only the timetable finds all of it on unseen days: it lines up slow connections that the timetable itself leaves badly placed, and about a third of its scheduled gain (0.33 min) survives real delays. What the real delays add is in the side effects: the same average with half the moves, half a point fewer missed connections and 2,200 fewer stranded riders. This corrects the reading in 0.5.0, which took the shuffled control as a sign of a running-time correction. Running times are tested on their own next.
+
+Broken down by hub: [Minneapolis, per hub](hubs-minneapolis.md). The single-trip gain is spread thinly over most hubs; one hub saves a minute.
 
 **Reading.** For Minneapolis on these dates, single-trip moves of up to 3 minutes, with no vehicle limits, gain at most 0.11 minutes per connection on days the search had not seen (0.18 with positions mixed in), and cut missed connections by at most 0.14 points. That is below the bar (0.25 min, or 1 point fewer misses). Stranded riders fall in every run. The vehicle rule was not added, and Boston and New York were not run.

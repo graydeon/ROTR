@@ -343,3 +343,48 @@ func (c *Calc) streetLinks(patterns map[rd][]int32) map[rds][]slink {
 	}
 	return out
 }
+
+// HubGroups joins hub stops linked by the hub rule into hubs: for each interned stop id, the id of
+// its hub (the lowest stop id in it), or -1 for a stop that is not a hub stop.
+func (c *Calc) HubGroups() []int32 {
+	g := make([]int32, c.StopNs.Len())
+	for i := range g {
+		g[i] = -1
+	}
+	var find func(a int32) int32
+	find = func(a int32) int32 {
+		for g[a] != a {
+			g[a] = g[g[a]]
+			a = g[a]
+		}
+		return a
+	}
+	for a, ls := range c.hubs {
+		if g[a] < 0 {
+			g[a] = a
+		}
+		for _, l := range ls {
+			if g[l.to] < 0 {
+				g[l.to] = l.to
+			}
+			ra, rb := find(a), find(l.to)
+			if ra != rb {
+				g[max(ra, rb)] = min(ra, rb)
+			}
+		}
+	}
+	for i := range g {
+		if g[i] >= 0 {
+			g[i] = find(int32(i))
+		}
+	}
+	return g
+}
+
+// StopName is a stop's name from stops.txt, or its id.
+func (c *Calc) StopName(id int32) string {
+	if s := c.stop(id); s != nil && s.Name != "" {
+		return s.Name
+	}
+	return c.StopNs.Name(id)
+}

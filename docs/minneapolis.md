@@ -40,4 +40,6 @@ The timetable marks no stations (its 30 parent stations each serve one route), s
 
 **One offset per bus route** (0.4.0, street transfers before the hub tier existed; strict vehicle rule; tuned 2, 3, 4, 5, 16, 17 November, tested 18, 19, 23, 24, 25, 30 November): scheduled wait 14.68 to 14.57 min (−0.80%), actual 15.62 to 15.53 min (−0.086) on predicted connections (53% of eligible), missed 8.06% to 8.18%.
 
-**Single trips, ceiling** (`rotr-opt trips`): see [retiming](retiming.md#single-trips). The most found on days the search had not seen is 0.11 min per connection, below the bar.
+**Single trips, ceiling** (`rotr-opt trips`): see [retiming](retiming.md#single-trips). The most found on days the search had not seen is 0.11 min per connection, below the bar. A search that sees only the timetable, no delays, finds the same 0.11.
+
+**Per hub:** [Minneapolis, per hub](hubs-minneapolis.md). Single-trip moves spread a small gain over most hubs; one offset per route trades between hubs, saving a minute or more at 9 and losing a quarter of a minute or more at 33.

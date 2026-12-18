@@ -47,6 +47,12 @@ func TestHubs(t *testing.T) {
 	if want := []string{"A", "B", "C", "R"}; !reflect.DeepEqual(got, want) || len(tt.HubFeeds) != 1 {
 		t.Errorf("hubs %v (feeds %v), want %v", got, tt.HubFeeds, want)
 	}
+	c := NewCalc(tt, Default)
+	g := c.HubGroups()
+	hub := func(id string) int32 { v, _ := c.StopNs.Lookup(id); return g[v] }
+	if hub("R") < 0 || hub("R") != hub("A") || hub("B") < 0 || hub("B") != hub("C") || hub("R") == hub("B") || hub("D") != -1 || hub("E") != -1 {
+		t.Errorf("hub groups R %d A %d B %d C %d D %d E %d; want R=A, B=C, two hubs, D and E none", hub("R"), hub("A"), hub("B"), hub("C"), hub("D"), hub("E"))
+	}
 
 	files["stops.txt"] = "stop_id,stop_name,stop_lat,stop_lon,parent_station\nP,P,45,-93,\n" +
 		"R,R,45.000,-93,P\nA,A,45.0009,-93,P\nB,B,45.010,-93,\nC,C,45.0105,-93,\nD,D,45.050,-93,\nE,E,45.0095,-93,\n"
