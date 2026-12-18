@@ -17,7 +17,7 @@ The subway test does the same on the Blue Line, 2026-11-04, and also checks ever
 
 Version numbers are `0.MINOR.PATCH` until the event log format and the commands are frozen, which will be 1.0.0.
 
-- **MINOR** goes up when ROTR can do something it could not do before: a new command, a new city, a new kind of result. 0.1.0 was the Boston bus adapter, 0.2.0 the subway adapter and the wait calculator, 0.3.0 the optimizer.
+- **MINOR** goes up when ROTR can do something it could not do before: a new command, a new city, a new kind of result. 0.1.0 was the Boston bus adapter, 0.2.0 the subway adapter and the wait calculator, 0.3.0 the optimizer, 0.4.0 the live-feed adapter.
 - **PATCH** goes up for fixes and corrections to what already exists, including a corrected number in a published result.
 - A change that breaks the event log format or a command's options is a MINOR bump before 1.0.0, and is called out in the release notes.
 
