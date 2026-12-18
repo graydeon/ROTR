@@ -1,0 +1,8 @@
+trip_id,route_id,service_id,direction_id,block_id
+x1,X,WK,0,B1
+y1,Y,WK,0,B1
+x2,X,WK,1,B1
+z1,Z,WK,0,B2
+y2,Y,WK,1,B2
+s1,X,SAT,0,B1
+r1,R,WK,0,B1
