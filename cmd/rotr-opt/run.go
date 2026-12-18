@@ -1,0 +1,252 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"math/rand"
+	"os"
+	"sort"
+	"strings"
+
+	"github.com/graydeon/rotr/internal/wait"
+)
+
+// run chooses offsets on the tune days and reports them on the tune and test days.
+func run(args []string) {
+	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	var feeds list
+	fs.Var(&feeds, "gtfs", "timetable for stops and transfers (repeat for each in force)")
+	blockFeed := fs.String("blocks", "", "timetable in force on the first tune day, for vehicle blocks; also the feed retimed")
+	tune := fs.String("tune", "", "comma-separated service dates (YYYY-MM-DD) to choose offsets on")
+	test := fs.String("test", "", "comma-separated service dates to score on only")
+	lay := fs.Int("layover", 3, "minimum layover, minutes")
+	station := fs.Bool("station", false, "a handoff between two stops of one station counts as staying at one stop")
+	M := fs.Int("max-offset", 15, "largest offset, minutes")
+	limit := fs.Int("limit", 60, "waits are capped at this many minutes, also when nothing leaves later that day")
+	draws := fs.Int("draws", 200, "random feasible offset sets to draw")
+	restarts := fs.Int("restarts", 20, "descents from random feasible starts, beside the one from zero")
+	seed := fs.Int64("seed", 1, "random seed")
+	outOff := fs.String("offsets", "", "write the offsets here")
+	outZip := fs.String("retime", "", "write the retimed timetable zip here")
+	export := fs.String("export", "", "write the problem here for an outside solver")
+	free := fs.Bool("no-vehicles", false, "reference only: ignore vehicle blocks entirely (not a feasible timetable)")
+	sub := fs.String("sub", "", "comma-separated routes: solve only these, every other route held at zero (with -export, for the exact benchmark)")
+	fs.Parse(args)
+	if len(feeds) == 0 || *blockFeed == "" || *tune == "" || fs.NArg() == 0 {
+		fs.Usage()
+		os.Exit(2)
+	}
+	s := wait.Default
+	lim := int32(*limit * 60)
+	tt, err := wait.ReadTimetables(feeds)
+	check(err)
+	c := wait.NewCalc(tt, s)
+	tuneDays, testDays := strings.Split(*tune, ","), []string{}
+	if *test != "" {
+		testDays = strings.Split(*test, ",")
+	}
+	want := map[string]bool{}
+	for _, d := range append(append([]string{}, tuneDays...), testDays...) {
+		want[d] = true
+	}
+	days := map[string]*wait.DayData{}
+	check(wait.Days(c, fs.Args(), want, func(date string, lines []wait.Line, n int) {
+		days[date] = c.Prepare(date, lines, n)
+	}))
+	for d := range want {
+		if days[d] == nil {
+			check(fmt.Errorf("no lines for %s", d))
+		}
+	}
+	b, err := wait.ReadBlocks(*blockFeed, strings.ReplaceAll(tuneDays[0], "-", ""))
+	check(err)
+	b.Station = *station
+	if *free {
+		b.Handoffs = nil
+	}
+	minLay := int32(*lay * 60)
+	p := wait.NewProblem(days[tuneDays[0]], c.Routes, b, minLay, *M, lim)
+	rule := "the stop id must match"
+	if *station {
+		rule = "a stop of the same station counts"
+	}
+	if *free {
+		rule = "NO VEHICLE LIMITS: reference only, not a feasible timetable"
+	}
+	fmt.Printf("SETTINGS: minimum layover %d min; a vehicle driving to another stop keeps its whole gap (%s); offsets whole minutes within +-%d; bus routes only, subway fixed; station transfers only; waits capped at %d min (also when nothing leaves later); walk = min_walk_time + %d s, else min_transfer_time, else distance; every connection weighted the same\n",
+		*lay, rule, *M, *limit, s.Slack)
+	fmt.Printf("problem from %s: %d routes movable, %d connections (%d between routes that do not move), %d route pairs\n\n", tuneDays[0], len(p.Names), p.Conns, p.Conns-sumN(p), len(p.Pairs))
+
+	zero := make([]int, len(p.Names))
+	if *sub != "" {
+		keep := map[int32]bool{}
+		for _, r := range strings.Split(*sub, ",") {
+			i := sort.SearchStrings(p.Names, r)
+			if i == len(p.Names) || p.Names[i] != r {
+				check(fmt.Errorf("route %s not movable", r))
+			}
+			keep[int32(i)] = true
+		}
+		p = p.Restrict(keep)
+		fmt.Printf("SUB-NETWORK: %d routes free, every other route held at zero\n", len(keep))
+	}
+	if *export != "" {
+		f, err := os.Create(*export)
+		check(err)
+		p.Export(f)
+		check(f.Close())
+	}
+
+	// search
+	base := p.Score(zero)
+	x := append([]int(nil), zero...)
+	p.Descent(x, false)
+	best := p.Score(x)
+	rng := rand.New(rand.NewSource(*seed))
+	var starts []int64
+	for i := 0; i < *restarts; i++ {
+		y := p.Random(rng, 5)
+		p.Descent(y, false)
+		v := p.Score(y)
+		starts = append(starts, v)
+		if v < best {
+			best, x = v, y
+		}
+	}
+	g := append([]int(nil), zero...)
+	p.Greedy(g)
+	var rnd []int64
+	for i := 0; i < *draws; i++ {
+		rnd = append(rnd, p.Score(p.Random(rng, 5)))
+	}
+	if !p.Feasible(x) || !p.Feasible(g) {
+		check(fmt.Errorf("search left the feasible set"))
+	}
+	n := p.Conns
+	pc := func(v int64) string {
+		return fmt.Sprintf("%.4f min/connection, %+.3f%%", float64(v)/float64(n)/60, 100*float64(v-base)/float64(base))
+	}
+	fmt.Printf("SCHEDULED, one day, every connection (%d), capped average:\n", n)
+	fmt.Printf("  no change            %s\n", pc(base))
+	sort.Slice(rnd, func(i, j int) bool { return rnd[i] < rnd[j] })
+	if len(rnd) > 0 {
+		fmt.Printf("  random feasible x%d  best %s; median %s; worst %s\n", len(rnd), pc(rnd[0]), pc(rnd[len(rnd)/2]), pc(rnd[len(rnd)-1]))
+	}
+	fmt.Printf("  greedy, one route alone at a time  %s\n", pc(p.Score(g)))
+	sort.Slice(starts, func(i, j int) bool { return starts[i] < starts[j] })
+	fmt.Printf("  descent with linked moves  %s (from zero and %d random starts", pc(best), len(starts))
+	if len(starts) > 0 {
+		fmt.Printf("; random starts ended between %s and %s", pc(starts[0]), pc(starts[len(starts)-1]))
+	}
+	fmt.Println(")")
+	fmt.Println()
+
+	moves(p, x, b, minLay)
+
+	off := map[string]int32{}
+	for i, v := range x {
+		if v != 0 {
+			off[p.Names[i]] = int32(v * 60)
+		}
+	}
+	ok, h := b.Feasible(off, minLay)
+	s0, a0 := b.Tightest(nil)
+	s1, a1 := b.Tightest(off)
+	fmt.Printf("VEHICLES: every handoff checked in seconds: feasible %t", ok)
+	if h != nil {
+		fmt.Printf(" (breaks at %s -> %s)", b.Trips[h.A].ID, b.Trips[h.B].ID)
+	}
+	fmt.Printf("; tightest layover at one stop %s before, %s after; tightest gap of any handoff %s before, %s after; handoffs to another stop whose gap shrank: %d\n\n",
+		mmss(s0), mmss(s1), mmss(a0), mmss(a1), shrunk(b, off))
+	if !ok {
+		os.Exit(1)
+	}
+
+	byID := map[int32]int32{}
+	for name, v := range off {
+		if id, ok := c.Routes.Lookup(name); ok {
+			byID[id] = v
+		}
+	}
+	report(c, days, tuneDays, testDays, byID, lim, s.Lookback)
+
+	if *outOff != "" {
+		f, err := os.Create(*outOff)
+		check(err)
+		fmt.Fprintln(f, "route\toffset_min")
+		for i, v := range x {
+			fmt.Fprintf(f, "%s\t%d\n", p.Names[i], v)
+		}
+		check(f.Close())
+	}
+	if *outZip != "" {
+		moved, err := wait.Retime(*blockFeed, *outZip, off)
+		check(err)
+		fmt.Printf("retimed timetable: %s (%d stop times moved)\n", *outZip, moved)
+	}
+}
+
+func sumN(p *wait.Problem) int64 {
+	var n int64
+	for _, pr := range p.Pairs {
+		n += pr.N
+	}
+	return n
+}
+
+func mmss(s int32) string {
+	if s == 1<<30 {
+		return "-"
+	}
+	return fmt.Sprintf("%d:%02d", s/60, s%60)
+}
+
+func shrunk(b *wait.Blocks, off map[string]int32) int {
+	n := 0
+	for _, h := range b.Handoffs {
+		if !h.SameStop && off[b.Trips[h.B].Route]-off[b.Trips[h.A].Route] < 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// moves prints how many routes moved and by how much, and how many could not have moved alone.
+func moves(p *wait.Problem, x []int, b *wait.Blocks, minLay int32) {
+	hist := map[int]int{}
+	moved, linked := 0, 0
+	var list []string
+	for i, v := range x {
+		if v == 0 {
+			continue
+		}
+		moved++
+		a := v
+		if a < 0 {
+			a = -a
+		}
+		hist[a]++
+		alone := map[string]int32{p.Names[i]: int32(v * 60)}
+		tag := ""
+		if ok, _ := b.Feasible(alone, minLay); !ok {
+			linked++
+			tag = "*"
+		}
+		list = append(list, fmt.Sprintf("%s %+d%s", p.Names[i], v, tag))
+	}
+	var ks []int
+	for k := range hist {
+		ks = append(ks, k)
+	}
+	sort.Ints(ks)
+	fmt.Printf("MOVES: %d of %d routes moved; %d only as part of a linked group (could not make that move alone)\n  by minutes moved:", moved, len(x), linked)
+	for _, k := range ks {
+		fmt.Printf(" %d:%d", k, hist[k])
+	}
+	fmt.Printf("\n  %s   (* linked)\n\n", strings.Join(list, ", "))
+}
+
+type list []string
+
+func (l *list) String() string     { return strings.Join(*l, ",") }
+func (l *list) Set(s string) error { *l = append(*l, s); return nil }

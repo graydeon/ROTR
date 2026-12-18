@@ -107,46 +107,7 @@ func (c *Calc) Day(lines []Line, ntrips int) {
 	}
 	street := c.streetLinks(patterns)
 
-	// Departures: scheduled from timetable trips, actual from every line that is not missing.
-	// A vehicle at the last stop of its trip is not leaving. A recorded time is a departure,
-	// else an arrival (Boston bus history records one time per stop).
-	sched := map[rds][]dep{}
-	act := map[rds][]dep{}
-	at := map[int32][]rd{}
-	seen := map[rds]bool{}
-	note := func(k rds) {
-		if !seen[k] {
-			seen[k] = true
-			at[k.stop] = append(at[k.stop], k.rd)
-		}
-	}
-	for i, l := range lines {
-		if l.Trip >= 0 && l.Pos == lastPos[l.Trip] {
-			continue
-		}
-		k := rds{rd{l.Route, l.Dir}, l.Stop}
-		if l.Trip >= 0 {
-			if t := or(l.SD, l.SA); t != None {
-				sched[k] = append(sched[k], dep{t, int32(i)})
-				note(k)
-			}
-		}
-		if l.Q != Missing {
-			if t := or(l.AD, l.AA); t != None {
-				act[k] = append(act[k], dep{t, int32(i)})
-				note(k)
-			}
-		}
-	}
-	for _, m := range []map[rds][]dep{sched, act} {
-		for _, d := range m {
-			sort.Slice(d, func(i, j int) bool { return d[i].t < d[j].t || d[i].t == d[j].t && d[i].line < d[j].line })
-		}
-	}
-	for s := range at {
-		v := at[s]
-		sort.Slice(v, func(i, j int) bool { return v[i].route < v[j].route || v[i].route == v[j].route && v[i].dir < v[j].dir })
-	}
+	sched, act, at := departures(lines, lastPos)
 
 	var cands []cand
 	for _, f := range lines {
@@ -331,4 +292,49 @@ func (c *Calc) connect(f Line, sa int32, cd cand, sched, act map[rds][]dep, line
 			st.Missed += missed
 		}
 	}
+}
+
+// departures lists, for every route, direction and stop, the scheduled departures (timetable
+// trips) and the actual ones (every line that is not missing), sorted, and which routes leave each stop.
+func departures(lines []Line, lastPos []int32) (sched, act map[rds][]dep, at map[int32][]rd) {
+	// Departures: scheduled from timetable trips, actual from every line that is not missing.
+	// A vehicle at the last stop of its trip is not leaving. A recorded time is a departure,
+	// else an arrival (Boston bus history records one time per stop).
+	sched, act, at = map[rds][]dep{}, map[rds][]dep{}, map[int32][]rd{}
+	seen := map[rds]bool{}
+	note := func(k rds) {
+		if !seen[k] {
+			seen[k] = true
+			at[k.stop] = append(at[k.stop], k.rd)
+		}
+	}
+	for i, l := range lines {
+		if l.Trip >= 0 && l.Pos == lastPos[l.Trip] {
+			continue
+		}
+		k := rds{rd{l.Route, l.Dir}, l.Stop}
+		if l.Trip >= 0 {
+			if t := or(l.SD, l.SA); t != None {
+				sched[k] = append(sched[k], dep{t, int32(i)})
+				note(k)
+			}
+		}
+		if l.Q != Missing {
+			if t := or(l.AD, l.AA); t != None {
+				act[k] = append(act[k], dep{t, int32(i)})
+				note(k)
+			}
+		}
+	}
+	for _, m := range []map[rds][]dep{sched, act} {
+		for _, d := range m {
+			sort.Slice(d, func(i, j int) bool { return d[i].t < d[j].t || d[i].t == d[j].t && d[i].line < d[j].line })
+		}
+	}
+	for s := range at {
+		v := at[s]
+		sort.Slice(v, func(i, j int) bool { return v[i].route < v[j].route || v[i].route == v[j].route && v[i].dir < v[j].dir })
+	}
+
+	return
 }

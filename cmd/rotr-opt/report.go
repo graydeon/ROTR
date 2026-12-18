@@ -1,0 +1,203 @@
+package main
+
+import (
+	"fmt"
+	"sort"
+
+	"github.com/graydeon/rotr/internal/wait"
+)
+
+// sums of one set of days, before (0) and after (1)
+type sums struct {
+	n, eligible      int64
+	sched, noNext    [2]int64
+	hist             [2][]int64 // scheduled waits by second, capped
+	kn               int64      // measured both before and after
+	schedK           [2]int64   // their scheduled waits
+	act, stranded    [2]int64
+	adj, strandedAdj int64 // after, with the delay adjustment
+	route, stn       map[string]int64
+	routeN, stnN     map[string]int64
+}
+
+func newSums(lim int32) *sums {
+	return &sums{hist: [2][]int64{make([]int64, lim+1), make([]int64, lim+1)},
+		route: map[string]int64{}, stn: map[string]int64{}, routeN: map[string]int64{}, stnN: map[string]int64{}}
+}
+
+// delays is the median recorded delay of each route by 15-minute bucket of scheduled time, measured lines of the given days.
+func delays(days map[string]*wait.DayData, which []string) map[[2]int32]int32 {
+	all := map[[2]int32][]int32{}
+	for _, d := range which {
+		for _, l := range days[d].Lines {
+			s, a := or(l.SD, l.SA), or(l.AD, l.AA)
+			if l.Q != wait.Measured || s == wait.None || a == wait.None || a-s > 3600 || s-a > 3600 {
+				continue
+			}
+			k := [2]int32{l.Route, s / 900}
+			all[k] = append(all[k], a-s)
+		}
+	}
+	med := map[[2]int32]int32{}
+	for k, v := range all {
+		if len(v) >= 20 {
+			sort.Slice(v, func(i, j int) bool { return v[i] < v[j] })
+			med[k] = v[len(v)/2]
+		}
+	}
+	return med
+}
+
+func or(a, b int32) int32 {
+	if a != wait.None {
+		return a
+	}
+	return b
+}
+
+func report(c *wait.Calc, days map[string]*wait.DayData, tune, test []string, off map[int32]int32, lim, lookback int32) {
+	med := delays(days, tune)
+	for _, set := range []struct {
+		name string
+		days []string
+	}{{"TUNE DAYS (offsets chosen here)", tune}, {"TEST DAYS (not seen by the search)", test}} {
+		if len(set.days) == 0 {
+			continue
+		}
+		t := newSums(lim)
+		for _, date := range set.days {
+			add(t, c, days[date], off, med, lim, lookback)
+		}
+		print(c, t, set.name, set.days, lim)
+	}
+}
+
+func add(t *sums, c *wait.Calc, d *wait.DayData, off map[int32]int32, med map[[2]int32]int32, lim, lookback int32) {
+	o := func(i int32) int32 { return off[d.Lines[i].Route] }
+	adj := func(i int32) int32 {
+		l := d.Lines[i]
+		v := off[l.Route]
+		s := or(l.SD, l.SA)
+		if v == 0 || s == wait.None {
+			return v
+		}
+		a, ok1 := med[[2]int32{l.Route, (s + v) / 900}]
+		b, ok2 := med[[2]int32{l.Route, s / 900}]
+		if ok1 && ok2 {
+			return v + a - b
+		}
+		return v
+	}
+	none := func(int32) int32 { return 0 }
+	s0, a0 := d.Shifted(none, none)
+	s1, a1 := d.Shifted(o, o)
+	_, a2 := d.Shifted(o, adj)
+	for i := range d.Conns {
+		cn := &d.Conns[i]
+		if !d.Eligible(cn, lim) {
+			continue
+		}
+		f := d.Lines[cn.Feeder]
+		fo := off[f.Route]
+		b := d.ActualWait(cn, s0, a0, 0, 0, lim, lookback)
+		a := d.ActualWait(cn, s1, a1, fo, fo, lim, lookback)
+		x := d.ActualWait(cn, s1, a2, fo, adj(cn.Feeder), lim, lookback)
+		t.n++
+		for k, w := range []wait.Outcome{b, a} {
+			t.sched[k] += int64(w.Sched)
+			t.hist[k][w.Sched]++
+			if w.NoNext {
+				t.noNext[k]++
+			}
+		}
+		ch := int64(a.Sched - b.Sched)
+		for _, r := range []int32{f.Route, cn.To.Route()} {
+			t.route[c.Routes.Name(r)] += ch
+			t.routeN[c.Routes.Name(r)]++
+		}
+		st := c.StopNs.Name(cn.Station)
+		t.stn[st] += ch
+		t.stnN[st]++
+		{
+			t.eligible++
+			if b.Known && a.Known && x.Known {
+				t.kn++
+				t.schedK[0] += int64(b.Sched)
+				t.schedK[1] += int64(a.Sched)
+				for k, w := range []wait.Outcome{b, a} {
+					if w.Actual < 0 {
+						t.stranded[k]++
+					} else {
+						t.act[k] += int64(w.Actual)
+					}
+				}
+				if x.Actual < 0 {
+					t.strandedAdj++
+				} else {
+					t.adj += int64(x.Actual)
+				}
+			}
+		}
+	}
+}
+
+func p90(h []int64) float64 {
+	var n, run int64
+	for _, v := range h {
+		n += v
+	}
+	want := (n*9 + 9) / 10
+	for w, v := range h {
+		if run += v; run >= want {
+			return float64(w) / 60
+		}
+	}
+	return 0
+}
+
+func print(c *wait.Calc, t *sums, name string, ds []string, lim int32) {
+	m := func(s, n int64) float64 { return float64(s) / float64(n) / 60 }
+	fmt.Printf("%s: %v\n", name, ds)
+	fmt.Printf("  SCHEDULED, every eligible station connection (%d; eligible: something leaves within %d min at the timetable as it stands; after a shift waits are capped there):\n", t.n, lim/60)
+	fmt.Printf("    average %.4f -> %.4f min (%+.4f, %+.3f%%); p90 %.2f -> %.2f min; no later departure that day %d -> %d\n",
+		m(t.sched[0], t.n), m(t.sched[1], t.n), m(t.sched[1]-t.sched[0], t.n), 100*float64(t.sched[1]-t.sched[0])/float64(t.sched[0]),
+		p90(t.hist[0]), p90(t.hist[1]), t.noNext[0], t.noNext[1])
+	k := t.kn
+	act := func(s, st int64) string {
+		return fmt.Sprintf("%.4f min over %d reached, %d stranded", float64(s)/float64(k-st)/60, k-st, st)
+	}
+	fmt.Printf("  ACTUAL, measured connections only, the same set before and after: %d of %d eligible (%.1f%%)\n", k, t.eligible, 100*float64(k)/float64(t.eligible))
+	fmt.Printf("    their scheduled waits: %.4f -> %.4f min (%+.4f)\n", m(t.schedK[0], k), m(t.schedK[1], k), m(t.schedK[1]-t.schedK[0], k))
+	fmt.Printf("    before %s\n    after  %s  (recorded delay kept)\n    after  %s  (delay moved with the route's typical delay at the new time)\n",
+		act(t.act[0], t.stranded[0]), act(t.act[1], t.stranded[1]), act(t.adj, t.strandedAdj))
+	worst := func(sum, n map[string]int64, label string, name func(string) string) {
+		type kv struct {
+			k string
+			v int64
+		}
+		var l []kv
+		losers := 0
+		for k, v := range sum {
+			if v > 0 {
+				losers++
+			}
+			l = append(l, kv{k, v})
+		}
+		sort.Slice(l, func(i, j int) bool { return l[i].v > l[j].v || l[i].v == l[j].v && l[i].k < l[j].k })
+		fmt.Printf("  %s worse off: %d of %d; worst five (scheduled rider-min over these days, connections):", label, losers, len(sum))
+		for i := 0; i < 5 && i < len(l) && l[i].v > 0; i++ {
+			fmt.Printf(" %s %+.0f (%d);", name(l[i].k), float64(l[i].v)/60, n[l[i].k])
+		}
+		fmt.Println()
+	}
+	worst(t.route, t.routeN, "routes (as feeder or departing)", func(s string) string { return s })
+	worst(t.stn, t.stnN, "stations", func(s string) string { return stopName(c, s) })
+	fmt.Println()
+}
+
+func stopName(c *wait.Calc, id string) string {
+	if s := c.Stop(id); s != nil && s.Name != "" {
+		return s.Name
+	}
+	return id
+}

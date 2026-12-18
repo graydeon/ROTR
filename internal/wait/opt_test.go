@@ -1,0 +1,100 @@
+package wait
+
+import "testing"
+
+// The ten hand-worked Orient Heights connections onto route 120 (see TestOrientHeightsHour) sum
+// to 8290 s scheduled. With route 120 one minute later each waits a minute more: 8890 s, as the
+// shift experiment found. The pair table must give the same, and the retimed lists must agree.
+func TestProblemOrientHeights(t *testing.T) {
+	tt, err := ReadTimetables([]string{"testdata/gtfs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := NewCalc(tt, Default)
+	var d *DayData
+	err = Days(c, []string{"testdata/orient-heights.tsv"}, map[string]bool{"2026-11-04": true}, func(date string, l []Line, n int) {
+		d = c.Prepare(date, l, n)
+	})
+	if err != nil || d == nil {
+		t.Fatal(err, d == nil)
+	}
+	b := &Blocks{Trips: []BusTrip{{Route: "120"}}}
+	p := NewProblem(d, c.Routes, b, 180, 15, 3600)
+	if p.Conns != 10 || len(p.Names) != 1 {
+		t.Fatalf("%d connections, routes %v; want 10, [120]", p.Conns, p.Names)
+	}
+	if s := p.Score([]int{0}); s != 8290 {
+		t.Errorf("score at 0: %d, want 8290", s)
+	}
+	if s := p.Score([]int{1}); s != 8890 {
+		t.Errorf("score at +1: %d, want 8890", s)
+	}
+	bus := c.Routes.ID([]byte("120"))
+	mv := func(i int32) int32 {
+		if d.Lines[i].Route == bus {
+			return 60
+		}
+		return 0
+	}
+	s, a := d.Shifted(mv, mv)
+	var sum int64
+	for i := range d.Conns {
+		sum += int64(d.ActualWait(&d.Conns[i], s, a, 0, 0, 3600, Default.Lookback).Sched)
+	}
+	if sum != 8890 {
+		t.Errorf("retimed lists give %d, want 8890", sum)
+	}
+}
+
+// Vehicle constraints of testdata/blocks at a 3-minute layover: x[X]-x[Y] <= 7, x[Y]-x[X] <= 0,
+// x[Z]-x[Y] <= 0. Moves push the routes tied to them by the least they must.
+func TestPush(t *testing.T) {
+	b, err := ReadBlocks("testdata/blocks", "20261103")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewProblem(&DayData{}, NewNames(), b, 180, 15, 3600) // routes X, Y, Z
+	for _, c := range []struct {
+		r     int32
+		v     int
+		alone bool
+		want  []int
+		ok    bool
+	}{
+		{0, 7, true, []int{7, 0, 0}, true},
+		{0, 8, true, nil, false},
+		{0, 8, false, []int{8, 1, 0}, true},
+		{1, 2, false, []int{2, 2, 0}, true},
+		{2, 1, false, []int{1, 1, 1}, true},
+		{2, -15, false, []int{0, 0, -15}, true},
+		{1, -9, false, []int{-2, -9, -9}, true}, // X may stay at most 7 above Y
+		{0, 15, false, []int{15, 8, 0}, true},
+		{1, 15, false, []int{15, 15, 0}, true},
+	} {
+		x := []int{0, 0, 0}
+		ch, ok := p.push(x, c.r, c.v, c.alone, nil)
+		if ok != c.ok {
+			t.Errorf("move %d to %d: ok %v, want %v", c.r, c.v, ok, c.ok)
+			continue
+		}
+		if !ok {
+			if x[0] != 0 || x[1] != 0 || x[2] != 0 {
+				t.Errorf("failed move left %v", x)
+			}
+			continue
+		}
+		for i := range x {
+			if x[i] != c.want[i] {
+				t.Errorf("move %d to %d: %v, want %v", c.r, c.v, x, c.want)
+				break
+			}
+		}
+		if !p.Feasible(x) {
+			t.Errorf("move %d to %d left an infeasible %v", c.r, c.v, x)
+		}
+		undo(x, ch)
+		if x[0] != 0 || x[1] != 0 || x[2] != 0 {
+			t.Errorf("undo left %v", x)
+		}
+	}
+}
