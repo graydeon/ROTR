@@ -59,6 +59,9 @@ func run(args []string) {
 	}
 	days := map[string]*wait.DayData{}
 	check(wait.Days(c, fs.Args(), want, func(date string, lines []wait.Line, n int) {
+		for _, l := range lines {
+			c.Kinds[l.Q]++
+		}
 		days[date] = c.Prepare(date, lines, n)
 	}))
 	for d := range want {
@@ -100,6 +103,7 @@ func run(args []string) {
 	}
 	fmt.Printf("SETTINGS: minimum layover %d min; a vehicle driving to another stop keeps its whole gap (%s); offsets whole minutes within +-%d; bus routes only, subway fixed; station transfers only; waits capped at %d min (also when nothing leaves later); walk = min_walk_time + %d s, else min_transfer_time, else distance; %s\n",
 		*lay, rule, *M, *limit, s.Slack, map[bool]string{true: "every connection weighted the same", false: "connections WEIGHTED by proxy ridership (unweighted results reported beside)"}[*weights == ""])
+	fmt.Printf("%s; \"measured\" below means %s\n", c.Sources(), c.Observed())
 	if *objective == "actual" {
 		var td []*wait.DayData
 		for _, d := range tuneDays {
