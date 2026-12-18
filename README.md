@@ -1,5 +1,10 @@
 # rotr
 
+[![PyPI](https://img.shields.io/pypi/v/rotr)](https://pypi.org/project/rotr/)
+[![Release](https://github.com/graydeon/rotr/actions/workflows/release.yml/badge.svg)](https://github.com/graydeon/rotr/actions/workflows/release.yml)
+[![Go](https://img.shields.io/github/go-mod/go-version/graydeon/rotr)](go.mod)
+[![Licence: MIT](https://img.shields.io/github/license/graydeon/rotr)](LICENSE)
+
 Route Offset Transfer Retimer.
 
 How much transfer waiting can a transit network remove by sliding whole routes a few minutes earlier or later, with no extra vehicles? rotr measures the waiting from recorded arrivals, searches for better offsets, and checks the answer on days it has not seen.
