@@ -2,6 +2,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/rotr)](https://pypi.org/project/rotr/)
 [![Release](https://github.com/graydeon/rotr/actions/workflows/release.yml/badge.svg)](https://github.com/graydeon/rotr/actions/workflows/release.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
 [![Go](https://img.shields.io/github/go-mod/go-version/graydeon/rotr)](go.mod)
 [![Licence: MIT](https://img.shields.io/github/license/graydeon/rotr)](LICENSE)
 
