@@ -12,6 +12,7 @@ type Conn struct {
 	Station int32  // station of the arrival stop
 	Links   []link // stops of the departing route here, with the time from arrival to ready
 	Street  bool   // a street transfer (to a stop within the street radius), not a station one
+	Hub     bool   // a hub transfer (see hubs)
 }
 
 // DayData is one service day prepared for the optimizer.
@@ -25,8 +26,8 @@ type DayData struct {
 }
 
 // Prepare lists the station connections of one day of lines, and with street also its street
-// connections, found as the calculator finds them.
-func (c *Calc) Prepare(date string, lines []Line, ntrips int, street bool) *DayData {
+// connections, and with hub its hub connections, found as the calculator finds them.
+func (c *Calc) Prepare(date string, lines []Line, ntrips int, street, hub bool) *DayData {
 	firstPos := make([]int32, ntrips)
 	lastPos := make([]int32, ntrips)
 	for i := range firstPos {
@@ -69,6 +70,26 @@ func (c *Calc) Prepare(date string, lines []Line, ntrips int, street bool) *DayD
 				d.Conns[j].Links = append(d.Conns[j].Links, ln)
 			}
 		}
+		for _, ln := range c.hubs[f.Stop] {
+			if !hub {
+				break
+			}
+			for _, k := range at[ln.to] {
+				if k.route == f.Route || len(sched[rds{k, ln.to}]) == 0 {
+					continue
+				}
+				j := start
+				for j < len(d.Conns) && d.Conns[j].To != k {
+					j++
+				}
+				if j == len(d.Conns) {
+					d.Conns = append(d.Conns, Conn{Feeder: int32(i), To: k, Station: c.station[f.Stop], Hub: true})
+				} else if !d.Conns[j].Hub {
+					continue // a station connection to this route wins
+				}
+				d.Conns[j].Links = append(d.Conns[j].Links, ln)
+			}
+		}
 		for _, sl := range streets[rds{rd{f.Route, f.Dir}, f.Stop}] {
 			if len(sched[rds{sl.rd, sl.to}]) == 0 {
 				continue
@@ -80,7 +101,7 @@ func (c *Calc) Prepare(date string, lines []Line, ntrips int, street bool) *DayD
 			if j == len(d.Conns) {
 				d.Conns = append(d.Conns, Conn{Feeder: int32(i), To: sl.rd, Station: c.station[f.Stop], Street: true})
 			} else if !d.Conns[j].Street {
-				continue // a station connection to this route wins, as in the calculator
+				continue // a station or hub connection to this route wins, as in the calculator
 			}
 			d.Conns[j].Links = append(d.Conns[j].Links, link{sl.to, sl.walk})
 		}

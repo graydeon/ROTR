@@ -28,6 +28,8 @@ var Default = Settings{WalkSpeed: 1.2, WalkMin: 60, Slack: 30, Radius: 250, MaxW
 const (
 	Station = iota // stops under one parent station, or listed in transfers.txt
 	Street         // stops of different routes within Radius, reduced by the corridor rule
+	Hub            // hub stops within HubRadius, in a timetable that marks no stations (see hubs)
+	Tiers
 )
 
 type link struct {
@@ -60,6 +62,9 @@ type Calc struct {
 	stops          []*Stop // by interned stop id; nil when not in stops.txt
 	station        []int32 // stop id -> id of its station (itself when it has no parent)
 	links          map[int32][]link
+	hubs           map[int32][]link // hub tier: other hub stops within HubRadius, and the stop itself
+	HubStops       int              // stops the hub rule marked
+	HubFeeds       []string         // timetables it was applied to (those marking no stations)
 	near           map[int32][]link // street neighbours within Radius, walk filled in
 	minTime        map[[2]int32]int32
 	minWalk        map[[2]int32]int32
@@ -69,7 +74,7 @@ type Calc struct {
 
 // NewCalc builds the station links from the timetable.
 func NewCalc(tt *Timetable, s Settings) *Calc {
-	c := &Calc{S: s, Routes: NewNames(), StopNs: NewNames(), links: map[int32][]link{}, near: map[int32][]link{}, minTime: map[[2]int32]int32{}, minWalk: map[[2]int32]int32{}, routeType: tt.RouteType}
+	c := &Calc{S: s, Routes: NewNames(), StopNs: NewNames(), links: map[int32][]link{}, hubs: map[int32][]link{}, near: map[int32][]link{}, minTime: map[[2]int32]int32{}, minWalk: map[[2]int32]int32{}, routeType: tt.RouteType}
 	c.Totals.init()
 	for _, id := range tt.Order {
 		c.StopNs.ID([]byte(id))
@@ -129,6 +134,21 @@ func NewCalc(tt *Timetable, s Settings) *Calc {
 		}
 	}
 	c.neighbours()
+	for _, id := range tt.Order { // in file order, so links are built the same way every run
+		if !tt.Hubs[id] {
+			continue
+		}
+		a, _ := c.StopNs.Lookup(id)
+		if !c.isStationLink(a, a) {
+			c.hubs[a] = append(c.hubs[a], link{a, c.walk(a, a)})
+		}
+		for _, n := range c.near[a] {
+			if n.to != a && tt.Hubs[c.StopNs.Name(n.to)] && c.dist(a, n.to) <= HubRadius && !c.isStationLink(a, n.to) {
+				c.hubs[a] = append(c.hubs[a], n)
+			}
+		}
+	}
+	c.HubStops, c.HubFeeds = len(tt.Hubs), tt.HubFeeds
 	return c
 }
 
@@ -223,10 +243,23 @@ func (c *Calc) isStationLink(a, b int32) bool {
 	return false
 }
 
+// isTierLink is true for a pair of stops the station or the hub tier already links.
+func (c *Calc) isTierLink(a, b int32) bool {
+	if c.isStationLink(a, b) {
+		return true
+	}
+	for _, l := range c.hubs[a] {
+		if l.to == b {
+			return true
+		}
+	}
+	return false
+}
+
 // streetLinks applies the corridor rule to the day's longest stop pattern of every route and direction.
 // For each pair of patterns (A arriving, B leaving), the stops of A with a stop of B within Radius
 // form runs along A. A run of three or more stops keeps its first and last stop; a run of one or
-// two keeps its closest pair. Pairs that are station links are left to the station tier.
+// two keeps its closest pair. Pairs that are station or hub links are left to those tiers.
 func (c *Calc) streetLinks(patterns map[rd][]int32) map[rds][]slink {
 	keys := make([]rd, 0, len(patterns))
 	for k := range patterns {
@@ -272,7 +305,7 @@ func (c *Calc) streetLinks(patterns map[rd][]int32) map[rds][]slink {
 		}
 		for b, h := range best {
 			keep := func(i int) {
-				if !c.isStationLink(pa[i], h[i].to) {
+				if !c.isTierLink(pa[i], h[i].to) {
 					k := rds{a, pa[i]}
 					out[k] = append(out[k], slink{b, h[i].to, h[i].walk})
 				}

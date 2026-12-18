@@ -23,6 +23,7 @@ func run(args []string) {
 	lay := fs.Int("layover", 3, "minimum layover, minutes")
 	station := fs.Bool("station", false, "a handoff between two stops of one station counts as staying at one stop")
 	street := fs.Bool("street", false, "score street transfers too (stops within the calculator's street radius), not only station ones")
+	hub := fs.Bool("hub", false, "score hub transfers too (timetables marking no stations; see rotr-wait)")
 	M := fs.Int("max-offset", 15, "largest offset, minutes")
 	limit := fs.Int("limit", 60, "waits are capped at this many minutes, also when nothing leaves later that day")
 	draws := fs.Int("draws", 200, "random feasible offset sets to draw")
@@ -64,7 +65,7 @@ func run(args []string) {
 		for _, l := range lines {
 			c.Kinds[l.Q]++
 		}
-		days[date] = c.Prepare(date, lines, n, *street)
+		days[date] = c.Prepare(date, lines, n, *street, *hub)
 	}))
 	for d := range want {
 		if days[d] == nil {
@@ -104,7 +105,7 @@ func run(args []string) {
 		rule = "NO VEHICLE LIMITS: reference only, not a feasible timetable"
 	}
 	fmt.Printf("SETTINGS: minimum layover %d min; a vehicle driving to another stop keeps its whole gap (%s); offsets whole minutes within +-%d; bus routes only, subway fixed; %s; waits capped at %d min (also when nothing leaves later); walk = min_walk_time + %d s, else min_transfer_time, else distance; %s\n",
-		*lay, rule, *M, map[bool]string{false: "station transfers only", true: fmt.Sprintf("station and STREET transfers (within %.0f m)", s.Radius)}[*street], *limit, s.Slack, map[bool]string{true: "every connection weighted the same", false: "connections WEIGHTED by proxy ridership (unweighted results reported beside)"}[*weights == ""])
+		*lay, rule, *M, tiers(*street, *hub, s.Radius), *limit, s.Slack, map[bool]string{true: "every connection weighted the same", false: "connections WEIGHTED by proxy ridership (unweighted results reported beside)"}[*weights == ""])
 	fmt.Printf("%s; \"measured\" below means %s\n", c.Sources(), c.Observed())
 	if *objective == "actual" {
 		var td []*wait.DayData
@@ -395,3 +396,14 @@ type list []string
 
 func (l *list) String() string     { return strings.Join(*l, ",") }
 func (l *list) Set(s string) error { *l = append(*l, s); return nil }
+
+func tiers(street, hub bool, radius float64) string {
+	t := "station"
+	if hub {
+		t += fmt.Sprintf(" and HUB (within %d m)", wait.HubRadius)
+	}
+	if street {
+		t += fmt.Sprintf(" and STREET (within %.0f m)", radius)
+	}
+	return t + " transfers"
+}

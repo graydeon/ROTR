@@ -5,8 +5,10 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -32,12 +34,118 @@ type Timetable struct {
 	Order     []string // stop ids in the order first read, for stable output
 	Transfers []Transfer
 	RouteType map[string]string // route_id -> route_type
+	Hubs      map[string]bool   // hub stops, from timetables that mark no stations (see hubs)
+	HubFeeds  []string          // the timetables the hub rule was applied to
+}
+
+// HubRadius is the distance of the hub rule, m.
+const HubRadius = 150
+
+// rail is true for GTFS route types that run on rails: tram, metro, rail, monorail, and the
+// extended rail, metro and tram types.
+func rail(t string) bool {
+	n, err := strconv.Atoi(t)
+	return err == nil && (n == 0 || n == 1 || n == 2 || n == 12 || 100 <= n && n < 200 || 400 <= n && n < 500 || 900 <= n && n < 1000)
+}
+
+// hubs marks the hub stops of one timetable that marks no stations: no parent station has stops
+// of two or more routes. A hub stop is a rail stop, a stop within HubRadius of one, or a timing
+// point (stop_times.timepoint = 1) with timing points of two or more routes within HubRadius.
+// It returns nil when the timetable does mark stations.
+func hubs(p string, stops map[string]*Stop, routeType map[string]string) (map[string]bool, error) {
+	route := map[string]string{}
+	if err := readCSV(p, "trips.txt", []string{"trip_id", "route_id"}, func(r []string) { route[r[0]] = r[1] }); err != nil {
+		return nil, err
+	}
+	serves := map[string]map[string]bool{} // stop -> routes
+	timed := map[string]map[string]bool{}  // stop -> routes with a timing point there
+	add := func(m map[string]map[string]bool, s, r string) {
+		if m[s] == nil {
+			m[s] = map[string]bool{}
+		}
+		m[s][r] = true
+	}
+	err := readCSV(p, "stop_times.txt", []string{"trip_id", "stop_id", "timepoint"}, func(r []string) {
+		if rt, ok := route[r[0]]; ok {
+			add(serves, r[1], rt)
+			if r[2] == "1" {
+				add(timed, r[1], rt)
+			}
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	byParent := map[string]map[string]bool{}
+	for s, rs := range serves {
+		if st := stops[s]; st != nil && st.Parent != "" {
+			for r := range rs {
+				add(byParent, st.Parent, r)
+			}
+		}
+	}
+	for _, rs := range byParent {
+		if len(rs) >= 2 {
+			return nil, nil // marks stations
+		}
+	}
+	var ids []string
+	for s := range serves {
+		if st := stops[s]; st != nil && st.HasPos {
+			ids = append(ids, s)
+		}
+	}
+	sort.Strings(ids)
+	isRail := map[string]bool{}
+	for _, s := range ids {
+		for r := range serves[s] {
+			if rail(routeType[r]) {
+				isRail[s] = true
+			}
+		}
+	}
+	grid := map[[2]int][]string{}
+	cellOf := func(s *Stop) [2]int { return [2]int{int(s.Lat * 400), int(s.Lon * 300)} } // about 280 by 250 m
+	for _, s := range ids {
+		grid[cellOf(stops[s])] = append(grid[cellOf(stops[s])], s)
+	}
+	out := map[string]bool{}
+	for _, s := range ids {
+		a := stops[s]
+		g := cellOf(a)
+		near := isRail[s]
+		tp := map[string]bool{}
+		for dy := -1; dy <= 1; dy++ {
+			for dx := -1; dx <= 1; dx++ {
+				for _, t := range grid[[2]int{g[0] + dy, g[1] + dx}] {
+					if metres(a, stops[t]) > HubRadius {
+						continue
+					}
+					near = near || isRail[t]
+					for r := range timed[t] {
+						tp[r] = true
+					}
+				}
+			}
+		}
+		if near || len(timed[s]) > 0 && len(tp) >= 2 {
+			out[s] = true
+		}
+	}
+	return out, nil
+}
+
+// metres between two stops, flat-earth, as the calculator measures walks.
+func metres(a, b *Stop) float64 {
+	dy := (a.Lat - b.Lat) * 111195
+	dx := (a.Lon - b.Lon) * 111195 * math.Cos(a.Lat*math.Pi/180)
+	return math.Sqrt(dx*dx + dy*dy)
 }
 
 // ReadTimetables reads stops.txt and transfers.txt from each feed (a zip or a folder).
 // A stop in several feeds keeps its first definition; transfers are taken from every feed, once each.
 func ReadTimetables(paths []string) (*Timetable, error) {
-	tt := &Timetable{Stops: map[string]*Stop{}, RouteType: map[string]string{}}
+	tt := &Timetable{Stops: map[string]*Stop{}, RouteType: map[string]string{}, Hubs: map[string]bool{}}
 	seen := map[Transfer]bool{}
 	for _, p := range paths {
 		err := readCSV(p, "stops.txt", []string{"stop_id", "stop_name", "stop_lat", "stop_lon", "parent_station"}, func(r []string) {
@@ -81,6 +189,16 @@ func ReadTimetables(paths []string) (*Timetable, error) {
 		})
 		if err != nil {
 			return nil, err
+		}
+		h, err := hubs(p, tt.Stops, tt.RouteType)
+		if err != nil {
+			return nil, err
+		}
+		if h != nil {
+			tt.HubFeeds = append(tt.HubFeeds, p)
+			for s := range h {
+				tt.Hubs[s] = true
+			}
 		}
 	}
 	return tt, nil

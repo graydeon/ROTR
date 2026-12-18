@@ -127,8 +127,12 @@ func (c *Calc) Report(w io.Writer, minStation int64) {
 		c.Days, s.Slack, s.WalkSpeed, s.WalkMin, s.Slack, s.Radius, s.MaxWait/60)
 	fmt.Fprintf(w, "%s\n\n", c.Sources())
 	obs := c.Observed()
-	names := [2]string{"STATION TRANSFERS", "STREET TRANSFERS"}
-	for tier := 0; tier < 2; tier++ {
+	names := [Tiers]string{"STATION TRANSFERS", "STREET TRANSFERS",
+		fmt.Sprintf("HUB TRANSFERS (timetables marking no stations: rail stops and stops within %d m of one, or timing points of 2+ routes within %d m; %d hub stops)", HubRadius, HubRadius, c.HubStops)}
+	for _, tier := range []int{Station, Hub, Street} {
+		if tier == Hub && len(c.HubFeeds) == 0 {
+			continue
+		}
 		fmt.Fprintf(w, "%s\n", names[tier])
 		fmt.Fprintf(w, "  %-34s %10s  %8s  %8s  %7s  %8s  %8s  %7s  %7s\n", "", "connections", "sched", "actual", "diff", "p90 sch", "p90 act", "missed", "stranded")
 		for q, ql := range []string{obs, "touching an estimated line"} {

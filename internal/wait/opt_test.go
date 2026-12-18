@@ -13,7 +13,7 @@ func TestProblemOrientHeights(t *testing.T) {
 	c := NewCalc(tt, Default)
 	var d *DayData
 	err = Days(c, []string{"testdata/orient-heights.tsv"}, map[string]bool{"2026-11-04": true}, func(date string, l []Line, n int) {
-		d = c.Prepare(date, l, n, false)
+		d = c.Prepare(date, l, n, false, false)
 	})
 	if err != nil || d == nil {
 		t.Fatal(err, d == nil)
@@ -112,7 +112,7 @@ func TestPrepareStreet(t *testing.T) {
 	var st, both *DayData
 	err = Days(c, []string{"testdata/msp/day.tsv"}, map[string]bool{"2026-11-18": true}, func(date string, l []Line, n int) {
 		c.Day(l, n)
-		st, both = c.Prepare(date, l, n, false), c.Prepare(date, l, n, true)
+		st, both = c.Prepare(date, l, n, false, false), c.Prepare(date, l, n, true, false)
 	})
 	if err != nil || st == nil {
 		t.Fatal(err, st == nil)

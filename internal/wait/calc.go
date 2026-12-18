@@ -22,15 +22,15 @@ type Check struct {
 // Totals are everything the report needs, all integers so the order of addition never shows.
 type Totals struct {
 	Days, Feeders           int64
-	Kinds                   [5]int64       // lines read, by quality
-	G                       [2][2][2]Group // tier, quality (0 measured or predicted, 1 touches estimated), frequent (0) or every 15 min or more (1)
-	Sched                   [2]Group       // every scheduled connection, observed or not; only N and SumSched
-	SchedRare               [2]int64       // of those, onto a route every 15 min or less often (as the "rare" rows)
-	Cut, Unobserved, NoNext [2]int64
-	Unknown                 [2]int64            // a departure the rider might have caught is missing from the log
-	Gap                     [2]map[int32]*Check // by departing route
-	Stations                map[int32]*Group    // station tier, measured only, by station
-	Shifts                  []*Shift            // experiments to run alongside, if any
+	Kinds                   [5]int64           // lines read, by quality
+	G                       [Tiers][2][2]Group // tier, quality (0 measured or predicted, 1 touches estimated), frequent (0) or every 15 min or more (1)
+	Sched                   [Tiers]Group       // every scheduled connection, observed or not; only N and SumSched
+	SchedRare               [Tiers]int64       // of those, onto a route every 15 min or less often (as the "rare" rows)
+	Cut, Unobserved, NoNext [Tiers]int64
+	Unknown                 [Tiers]int64            // a departure the rider might have caught is missing from the log
+	Gap                     [Tiers]map[int32]*Check // by departing route
+	Stations                map[int32]*Group        // station tier, measured only, by station
+	Shifts                  []*Shift                // experiments to run alongside, if any
 }
 
 func (t *Totals) init() {
@@ -42,7 +42,7 @@ func (t *Totals) init() {
 			}
 		}
 	}
-	t.Gap = [2]map[int32]*Check{{}, {}}
+	t.Gap = [Tiers]map[int32]*Check{{}, {}, {}}
 	t.Stations = map[int32]*Group{}
 }
 
@@ -116,6 +116,21 @@ func (c *Calc) Day(lines []Line, ntrips int) {
 					i = len(cands) - 1
 				}
 				cands[i].links = append(cands[i].links, ln)
+			}
+		}
+		for _, ln := range c.hubs[f.Stop] {
+			for _, k := range at[ln.to] {
+				if k.route == f.Route {
+					continue
+				}
+				i := find(k)
+				if i < 0 {
+					cands = append(cands, cand{rd: k, tier: Hub})
+					i = len(cands) - 1
+				}
+				if cands[i].tier == Hub {
+					cands[i].links = append(cands[i].links, ln)
+				}
 			}
 		}
 		for _, sl := range street[rds{rd{f.Route, f.Dir}, f.Stop}] {
