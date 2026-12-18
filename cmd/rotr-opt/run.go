@@ -7,6 +7,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/graydeon/rotr/internal/wait"
 )
@@ -182,16 +183,27 @@ func run(args []string) {
 		check(f.Close())
 	}
 	if *outZip != "" {
-		moved, err := wait.Retime(*blockFeed, *outZip, off)
+		only := map[string]bool{}
+		for _, t := range b.Trips {
+			only[t.ID] = true
+		}
+		moved, err := wait.Retime(*blockFeed, *outZip, off, only)
 		check(err)
-		fmt.Printf("retimed timetable: %s (%d stop times moved, all service days of the feed)\n", *outZip, moved)
-		rb, err := wait.ReadBlocks(*outZip, b.Date)
-		check(err)
-		same, changed, broken, tight := b.Compare(rb, minLay)
-		fmt.Printf("  read back for %s: %d of %d handoffs pair the same trips, %d gaps changed, %d below the limit; tightest changed layover at one stop %s\n",
-			b.Date, same, len(b.Handoffs), changed, broken, mmss(tight))
-		if same != len(b.Handoffs) || broken > 0 {
-			check(fmt.Errorf("retimed timetable breaks a vehicle block"))
+		fmt.Printf("retimed timetable: %s (%d stop times moved: trips running on %s only; other service days unchanged)\n", *outZip, moved, b.Date)
+		day, _ := time.Parse("20060102", b.Date)
+		for i := 0; i < 7; i++ { // the week from the tuned day: every day type shares some trips' services
+			date := day.AddDate(0, 0, i).Format("20060102")
+			ob, err := wait.ReadBlocks(*blockFeed, date)
+			check(err)
+			ob.Station = b.Station
+			rb, err := wait.ReadBlocks(*outZip, date)
+			check(err)
+			same, changed, broken, tight := ob.Compare(rb, minLay)
+			fmt.Printf("  read back for %s: %d of %d handoffs pair the same trips, %d gaps changed, %d below the limit, %d overlapping; tightest changed layover at one stop %s\n",
+				date, same, len(ob.Handoffs), changed, broken, rb.Overlaps, mmss(tight))
+			if same != len(ob.Handoffs) || broken > 0 || rb.Overlaps > ob.Overlaps {
+				check(fmt.Errorf("retimed timetable breaks a vehicle block on %s", date))
+			}
 		}
 	}
 }

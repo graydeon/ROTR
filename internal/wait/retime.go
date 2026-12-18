@@ -9,11 +9,16 @@ import (
 	"strings"
 )
 
-// Retime copies the feed zip at src to dst with every stop time of each route in off moved by
-// off[route] seconds. Every other file is copied byte for byte. It returns the stop times moved.
-func Retime(src, dst string, off map[string]int32) (int, error) {
+// Retime copies the feed zip at src to dst with every stop time of the trips in only moved by
+// off[route] seconds. Trips of other service days keep their times: their vehicle blocks were not
+// checked. Every other file is copied byte for byte. It returns the stop times moved.
+func Retime(src, dst string, off map[string]int32, only map[string]bool) (int, error) {
 	route := map[string]string{}
-	if err := readCSV(src, "trips.txt", []string{"trip_id", "route_id"}, func(r []string) { route[r[0]] = r[1] }); err != nil {
+	if err := readCSV(src, "trips.txt", []string{"trip_id", "route_id"}, func(r []string) {
+		if only[r[0]] {
+			route[r[0]] = r[1]
+		}
+	}); err != nil {
 		return 0, err
 	}
 	z, err := zip.OpenReader(src)
