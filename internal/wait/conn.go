@@ -184,7 +184,7 @@ func (d *DayData) ActualWait(cn *Conn, sched, act map[rds][]dep, fs, fa, limit, 
 		o.Prom = p.line
 	}
 	aa := or(f.AA, f.AD)
-	if pi < 0 || f.Q != Measured || aa == None {
+	if pi < 0 || !Observed(f.Q) || aa == None {
 		return o
 	}
 	aa += fa
@@ -198,7 +198,7 @@ func (d *DayData) ActualWait(cn *Conn, sched, act map[rds][]dep, fs, fa, limit, 
 			cb, ci, cReady = dd[i], i, ready
 		}
 	}
-	if ci >= 0 && d.Lines[cb.line].Q != Measured {
+	if ci >= 0 && !Observed(d.Lines[cb.line].Q) {
 		return o
 	}
 	until := int32(1<<31 - 1)

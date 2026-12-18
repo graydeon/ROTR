@@ -40,7 +40,7 @@ func delays(days map[string]*wait.DayData, which []string) map[[2]int32]int32 {
 	for _, d := range which {
 		for _, l := range days[d].Lines {
 			s, a := or(l.SD, l.SA), or(l.AD, l.AA)
-			if l.Q != wait.Measured || s == wait.None || a == wait.None || a-s > 3600 || s-a > 3600 {
+			if !wait.Observed(l.Q) || s == wait.None || a == wait.None || a-s > 3600 || s-a > 3600 {
 				continue
 			}
 			k := [2]int32{l.Route, s / 900}
@@ -233,7 +233,7 @@ func p90(h []int64) float64 {
 func print(c *wait.Calc, t *sums, name string, ds []string, lim int32) {
 	m := func(s, n int64) float64 { return float64(s) / float64(n) / 60 }
 	fmt.Printf("%s: %v\n", name, ds)
-	fmt.Printf("  SCHEDULED, every eligible station connection (%d; eligible: something leaves within %d min at the timetable as it stands; after a shift waits are capped there):\n", t.n, lim/60)
+	fmt.Printf("  SCHEDULED, every eligible connection (%d; eligible: something leaves within %d min at the timetable as it stands; after a shift waits are capped there):\n", t.n, lim/60)
 	fmt.Printf("    at the %d-min cap: %d -> %d; NOT CAPPED (nothing leaving later that day left out: %d): %.4f -> %.4f min (%+.3f%%)\n", lim/60, t.hist[0][lim], t.hist[1][lim],
 		t.noNextU, m(t.schedU[0], t.n), m(t.schedU[1], t.n-t.noNextU), 100*(float64(t.schedU[1])/float64(t.n-t.noNextU)/(float64(t.schedU[0])/float64(t.n))-1))
 	fmt.Printf("    average %.4f -> %.4f min (%+.4f, %+.3f%%); p90 %.2f -> %.2f min; no later departure that day %d -> %d\n",

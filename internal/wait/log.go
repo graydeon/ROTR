@@ -200,3 +200,7 @@ func tm(b []byte) int32 {
 	}
 	return atoi(b)
 }
+
+// Observed is true for a time read from the vehicle's record or inferred from a live feed (measured
+// or predicted), as opposed to estimated or missing. Reports say which of the two a run held.
+func Observed(q int8) bool { return q == Measured || q == Predicted }
