@@ -156,8 +156,10 @@ func run(args []string) {
 	if h != nil {
 		fmt.Printf(" (breaks at %s -> %s)", b.Trips[h.A].ID, b.Trips[h.B].ID)
 	}
-	fmt.Printf("; tightest layover at one stop %s before, %s after; tightest gap of any handoff %s before, %s after; handoffs to another stop whose gap shrank: %d\n\n",
+	fmt.Printf("; tightest layover at one stop %s before, %s after; tightest gap of any handoff %s before, %s after; handoffs to another stop whose gap shrank: %d\n",
 		mmss(s0), mmss(s1), mmss(a0), mmss(a1), shrunk(b, off))
+	u0, u1 := under(b, nil, minLay), under(b, off, minLay)
+	fmt.Printf("  handoffs at one stop with less than the %d-min minimum layover: %d in the timetable as it stands, %d after (a shift may not shorten those)\n\n", minLay/60, u0, u1)
 	if !ok {
 		os.Exit(1)
 	}
@@ -182,7 +184,15 @@ func run(args []string) {
 	if *outZip != "" {
 		moved, err := wait.Retime(*blockFeed, *outZip, off)
 		check(err)
-		fmt.Printf("retimed timetable: %s (%d stop times moved)\n", *outZip, moved)
+		fmt.Printf("retimed timetable: %s (%d stop times moved, all service days of the feed)\n", *outZip, moved)
+		rb, err := wait.ReadBlocks(*outZip, b.Date)
+		check(err)
+		same, changed, broken, tight := b.Compare(rb, minLay)
+		fmt.Printf("  read back for %s: %d of %d handoffs pair the same trips, %d gaps changed, %d below the limit; tightest changed layover at one stop %s\n",
+			b.Date, same, len(b.Handoffs), changed, broken, mmss(tight))
+		if same != len(b.Handoffs) || broken > 0 {
+			check(fmt.Errorf("retimed timetable breaks a vehicle block"))
+		}
 	}
 }
 
@@ -199,6 +209,16 @@ func mmss(s int32) string {
 		return "-"
 	}
 	return fmt.Sprintf("%d:%02d", s/60, s%60)
+}
+
+func under(b *wait.Blocks, off map[string]int32, minLay int32) int {
+	n := 0
+	for _, h := range b.Handoffs {
+		if (h.SameStop || b.Station && h.SameStn) && h.Gap+off[b.Trips[h.B].Route]-off[b.Trips[h.A].Route] < minLay {
+			n++
+		}
+	}
+	return n
 }
 
 func shrunk(b *wait.Blocks, off map[string]int32) int {

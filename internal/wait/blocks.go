@@ -301,3 +301,32 @@ func (b *Blocks) Groups(minLayover int32, max int) (groups [][]string, room [][2
 	}
 	return groups, room
 }
+
+// Compare checks a retimed day's blocks against the original's, handoff by handoff, matched by
+// trip ids: how many handoffs pair the same trips, how many gaps changed, how many fall below what
+// the original allows (Need), and the smallest changed gap among those at one stop (or station).
+func (b *Blocks) Compare(r *Blocks, minLayover int32) (same, changed, broken int, tightest int32) {
+	type key struct{ a, c string }
+	orig := map[key]Handoff{}
+	for _, h := range b.Handoffs {
+		orig[key{b.Trips[h.A].ID, b.Trips[h.B].ID}] = h
+	}
+	tightest = 1 << 30
+	for _, h := range r.Handoffs {
+		o, ok := orig[key{r.Trips[h.A].ID, r.Trips[h.B].ID}]
+		if !ok {
+			continue
+		}
+		same++
+		if h.Gap != o.Gap {
+			changed++
+			if o.SameStop || b.Station && o.SameStn {
+				tightest = min(tightest, h.Gap)
+			}
+		}
+		if h.Gap < b.Need(o, minLayover) {
+			broken++
+		}
+	}
+	return
+}

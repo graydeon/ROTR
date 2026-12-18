@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/graydeon/rotr/internal/wait"
 )
@@ -65,10 +66,15 @@ func report(c *wait.Calc, days map[string]*wait.DayData, tune, test []string, of
 			continue
 		}
 		t := newSums(lim)
+		var per []string
 		for _, date := range set.days {
+			one := newSums(lim)
+			add(one, c, days[date], off, med, lim, lookback)
+			per = append(per, fmt.Sprintf("%s %+.4f/%+.4f", date[5:], one.reachedDiff(false), one.reachedDiff(true)))
 			add(t, c, days[date], off, med, lim, lookback)
 		}
 		print(c, t, set.name, set.days, lim)
+		fmt.Printf("  actual change by day, min per measured connection reached (recorded delay / adjusted): %s\n\n", strings.Join(per, "; "))
 	}
 }
 
@@ -139,6 +145,17 @@ func add(t *sums, c *wait.Calc, d *wait.DayData, off map[int32]int32, med map[[2
 			}
 		}
 	}
+}
+
+// reachedDiff is the average actual wait after minus before, each over the connections reached
+// (stranded riders are counted apart, as in the report).
+func (t *sums) reachedDiff(adjusted bool) float64 {
+	b := float64(t.act[0]) / float64(t.kn-t.stranded[0]) / 60
+	a := float64(t.act[1]) / float64(t.kn-t.stranded[1]) / 60
+	if adjusted {
+		a = float64(t.adj) / float64(t.kn-t.strandedAdj) / 60
+	}
+	return a - b
 }
 
 func p90(h []int64) float64 {
