@@ -1,0 +1,515 @@
+package wait
+
+import (
+	"fmt"
+	"math"
+	"math/rand"
+	"sort"
+)
+
+// Single-trip retiming, a ceiling experiment: every bus trip, as a whole, may move by whole
+// minutes within ±MaxMove; its running times do not change. A trip is named across days by its
+// route, direction, first stop and scheduled start (trip ids change between timetable versions).
+//
+// Each connection keeps a window of candidate departures around the ones it uses at no shift,
+// wide enough that no set of moves within ±MaxMove can make it use one outside the window, so
+// its wait under any moves is exact (TripModel.Cost; checked against ActualWait in CheckTrips).
+
+// NoTime marks an unknown relative time.
+const NoTime = math.MinInt32
+
+type tcand struct {
+	v         int32 // trip variable, -1 if the trip cannot move
+	rel, walk int32 // departure minus the rider's ready time at this stop (s); the walk to it
+	arel      int32 // scheduled candidates: actual departure minus actual ready time, NoTime if unknown
+}
+
+// TConn is one connection of one day in the trip model.
+type TConn struct {
+	Day       int16
+	F         int32 // feeder trip variable, -1 if fixed
+	S, A      []tcand
+	SEnd      bool // the scheduled window reaches the last departure of the day
+	SchedOnly bool // scheduled side only: for the last-connection rule and scheduled waits
+}
+
+// TripVars are the movable trips.
+type TripVars struct {
+	Index      map[string]int32
+	Keys       []string
+	Route      []string
+	start      []int32
+	Prev, Next []int32 // the neighbouring trips of the same route and direction by start, -1 at the ends
+}
+
+// TripModel holds the connections of a set of days.
+type TripModel struct {
+	V        *TripVars
+	Days     []string
+	Conns    []TConn
+	MaxMove  int32 // minutes
+	Limit    int32 // scheduled waits capped here, s
+	Buffer   int32 // buffered objective: waits below this count as this, s (0: plain objective)
+	Penalty  int32 // buffered objective: seconds per missed connection
+	byVar    [][]int32
+	cost     []int64
+	strand   []bool
+	noNext   []bool
+	known    int64 // connections with actual times
+	MaxHead  int32 // minutes the gap between neighbouring trips may change
+	Majority float64
+}
+
+// TripKeys names each trip of a day's lines: route|direction|first stop|start, "" if it has none.
+func (c *Calc) TripKeys(lines []Line, ntrips int, stops *Names) []string {
+	keys := make([]string, ntrips)
+	pos := make([]int32, ntrips)
+	for i := range pos {
+		pos[i] = 1 << 30
+	}
+	for _, l := range lines {
+		if l.Trip >= 0 && l.Pos < pos[l.Trip] {
+			pos[l.Trip] = l.Pos
+			keys[l.Trip] = fmt.Sprintf("%s|%d|%s|%d", c.Routes.Name(l.Route), l.Dir, stops.Name(l.Stop), or(l.SD, l.SA))
+		}
+	}
+	return keys
+}
+
+// Var returns the variable of a trip key, made on first sight when create is set; -1 for a trip
+// that cannot move (not a bus, route_type 3) or, without create, is unknown.
+func (tv *TripVars) Var(c *Calc, key string, create bool) int32 {
+	if v, ok := tv.Index[key]; ok {
+		return v
+	}
+	if key == "" || !create {
+		return -1
+	}
+	parts := splitKey(key)
+	if c.routeType[parts[0]] != "3" {
+		tv.Index[key] = -1
+		return -1
+	}
+	var start int32
+	fmt.Sscan(parts[3], &start)
+	v := int32(len(tv.Keys))
+	tv.Index[key] = v
+	tv.Keys = append(tv.Keys, key)
+	tv.Route = append(tv.Route, parts[0])
+	tv.start = append(tv.start, start)
+	return v
+}
+
+// Link finds each trip's neighbours: the trips of the same route and direction just before and
+// after it by start.
+func (tv *TripVars) Link() {
+	n := len(tv.Keys)
+	idx := make([]int32, n)
+	rdOf := func(v int32) string { p := splitKey(tv.Keys[v]); return p[0] + "|" + p[1] }
+	for i := range idx {
+		idx[i] = int32(i)
+	}
+	sort.Slice(idx, func(i, j int) bool {
+		a, b := idx[i], idx[j]
+		ra, rb := rdOf(a), rdOf(b)
+		return ra < rb || ra == rb && (tv.start[a] < tv.start[b] || tv.start[a] == tv.start[b] && tv.Keys[a] < tv.Keys[b])
+	})
+	tv.Prev, tv.Next = make([]int32, n), make([]int32, n)
+	for i, v := range idx {
+		tv.Prev[v], tv.Next[v] = -1, -1
+		if i > 0 && rdOf(idx[i-1]) == rdOf(v) {
+			tv.Prev[v] = idx[i-1]
+		}
+		if i+1 < n && rdOf(idx[i+1]) == rdOf(v) {
+			tv.Next[v] = idx[i+1]
+		}
+	}
+}
+
+func splitKey(s string) []string {
+	out := make([]string, 0, 4)
+	for len(out) < 3 {
+		i := 0
+		for i < len(s) && s[i] != '|' {
+			i++
+		}
+		out = append(out, s[:i])
+		if i < len(s) {
+			s = s[i+1:]
+		} else {
+			s = ""
+		}
+	}
+	return append(out, s)
+}
+
+// TripScope chooses the connections of the model.
+type TripScope struct {
+	Station, Hub, Street bool
+	RareOnly             bool // onto routes every Frequent or less often (the gap at the promised departure)
+}
+
+func (s TripScope) wants(cn *Conn) bool {
+	switch {
+	case cn.Hub:
+		return s.Hub
+	case cn.Street:
+		return s.Street
+	}
+	return s.Station
+}
+
+// Add puts one day's connections into the model. varOf gives each line's trip variable (-1: fixed).
+// With schedOnly, eligible connections without actual times are kept for the scheduled side.
+func (m *TripModel) Add(c *Calc, d *DayData, varOf func(line int32) int32, sc TripScope, schedOnly bool) {
+	di := int16(len(m.Days))
+	m.Days = append(m.Days, d.Date)
+	S := m.MaxMove * 60
+	for i := range d.Conns {
+		cn := &d.Conns[i]
+		if !sc.wants(cn) || !d.Eligible(cn, m.Limit) {
+			continue
+		}
+		if sc.RareOnly && !d.rare(cn, c.S.Frequent) {
+			continue
+		}
+		o := d.ActualWait(cn, d.Sched, d.Act, 0, 0, m.Limit, c.S.Lookback)
+		if !o.Known && !schedOnly {
+			continue
+		}
+		f := d.Lines[cn.Feeder]
+		t := TConn{Day: di, F: varOf(cn.Feeder), SchedOnly: !o.Known}
+		sa := or(f.SA, f.SD)
+		aa := or(f.AA, f.AD)
+		t.S, t.SEnd = window(d.Sched, cn, sa, S, func(line, walk int32) (int32, int32) {
+			l := d.Lines[line]
+			if l.Q == Missing || !o.Known {
+				return varOf(line), NoTime
+			}
+			at := or(l.AD, l.AA)
+			if at == None {
+				return varOf(line), NoTime
+			}
+			return varOf(line), at - (aa + walk)
+		})
+		if o.Known {
+			t.A, _ = window(d.Act, cn, aa, S, func(line, walk int32) (int32, int32) { return varOf(line), NoTime })
+			m.known++
+		}
+		m.Conns = append(m.Conns, t)
+	}
+}
+
+// rare: the promised departure follows the one before it by Frequent or more, or is the first.
+func (d *DayData) rare(cn *Conn, frequent int32) bool {
+	f := d.Lines[cn.Feeder]
+	var best dep
+	gap := int32(-1)
+	found := false
+	for _, ln := range cn.Links {
+		dd := d.Sched[rds{cn.To, ln.to}]
+		if i := first(dd, or(f.SA, f.SD)+ln.walk); i >= 0 && (!found || dd[i].t < best.t) {
+			best, found, gap = dd[i], true, -1
+			if i > 0 {
+				gap = dd[i].t - dd[i-1].t
+			}
+		}
+	}
+	return gap < 0 || gap >= frequent
+}
+
+// window lists the departures a rider ready at base+walk could use when every trip moves by at
+// most S seconds: from 2S before ready, through the first departure 2S or more after ready on any
+// link (always catchable), and 4S beyond it. end is true when no such departure exists.
+func window(lists map[rds][]dep, cn *Conn, base, S int32, info func(line, walk int32) (int32, int32)) ([]tcand, bool) {
+	g := int32(math.MaxInt32)
+	for _, ln := range cn.Links {
+		dd := lists[rds{cn.To, ln.to}]
+		if i := first(dd, base+ln.walk+2*S); i >= 0 {
+			g = min(g, dd[i].t-(base+ln.walk))
+		}
+	}
+	end := g == math.MaxInt32
+	var out []tcand
+	for _, ln := range cn.Links {
+		ready := base + ln.walk
+		dd := lists[rds{cn.To, ln.to}]
+		for i := first(dd, ready-2*S); i >= 0 && i < len(dd); i++ {
+			rel := dd[i].t - ready
+			if !end && rel > g+4*S {
+				break
+			}
+			v, arel := info(dd[i].line, ln.walk)
+			out = append(out, tcand{v: v, rel: rel, walk: ln.walk, arel: arel})
+		}
+	}
+	return out, end
+}
+
+func sh(x []int8, v int32) int32 {
+	if v < 0 {
+		return 0
+	}
+	return int32(x[v]) * 60
+}
+
+// Outcome of one model connection under moves x (minutes per variable).
+type tout struct {
+	sched          int32 // scheduled wait, capped at Limit
+	wait           int32 // actual wait, -1 stranded
+	noNext, missed bool
+	missKnown      bool
+}
+
+func (m *TripModel) eval(t *TConn, x []int8) tout {
+	xf := sh(x, t.F)
+	o := tout{sched: m.Limit, wait: -1}
+	bestAbs, prom := int32(math.MaxInt32), -1
+	for i, c := range t.S {
+		r := c.rel + sh(x, c.v) - xf
+		if r >= 0 && r+c.walk < bestAbs { // the earliest departure the rider can make, as the calculator takes it
+			bestAbs, prom = r+c.walk, i
+		}
+	}
+	if prom < 0 {
+		o.noNext = true
+	} else {
+		o.sched = min(m.Limit, t.S[prom].rel+sh(x, t.S[prom].v)-xf)
+	}
+	if t.SchedOnly {
+		return o
+	}
+	bestAbs = math.MaxInt32
+	for _, c := range t.A {
+		r := c.rel + sh(x, c.v) - xf
+		if r >= 0 && r+c.walk < bestAbs {
+			bestAbs, o.wait = r+c.walk, r
+		}
+	}
+	if prom >= 0 && t.S[prom].arel != NoTime {
+		o.missKnown = true
+		o.missed = t.S[prom].arel+sh(x, t.S[prom].v)-xf < 0
+	}
+	o.missed = o.missed || o.wait < 0
+	return o
+}
+
+// cost is what the objective adds for a connection.
+func (m *TripModel) costOf(o tout, sched bool) int64 {
+	if sched {
+		return 0
+	}
+	w := o.wait
+	if w < 0 {
+		w = StrandedWait
+	}
+	if m.Buffer > 0 {
+		w = max(w, m.Buffer)
+		if o.missed {
+			w += m.Penalty
+		}
+	}
+	return int64(w)
+}
+
+// Index builds the variable-to-connection lists and the costs at x.
+func (m *TripModel) Index(x []int8) {
+	m.byVar = make([][]int32, len(m.V.Keys))
+	m.cost = make([]int64, len(m.Conns))
+	m.strand = make([]bool, len(m.Conns))
+	m.noNext = make([]bool, len(m.Conns))
+	var seen []int32
+	for i := range m.Conns {
+		t := &m.Conns[i]
+		seen = seen[:0]
+		note := func(v int32) {
+			if v < 0 {
+				return
+			}
+			for _, s := range seen {
+				if s == v {
+					return
+				}
+			}
+			seen = append(seen, v)
+			m.byVar[v] = append(m.byVar[v], int32(i))
+		}
+		note(t.F)
+		for _, c := range t.S {
+			note(c.v)
+		}
+		for _, c := range t.A {
+			note(c.v)
+		}
+		o := m.eval(t, x)
+		m.cost[i], m.strand[i], m.noNext[i] = m.costOf(o, t.SchedOnly), !t.SchedOnly && o.wait < 0, o.noNext
+	}
+}
+
+// Descent moves one trip at a time to its best value: the objective must fall in total and on at
+// least Majority of the days, no more riders stranded and no last connection lost on those days,
+// and each neighbouring gap of the route and direction within MaxHead of the timetable's.
+// Returns the moves accepted. order fixes the sweep order.
+func (m *TripModel) Descent(x []int8, sweeps int, order []int32) int {
+	nd := len(m.Days)
+	need := int(math.Ceil(m.Majority * float64(nd)))
+	dayDelta := make([]int64, nd)
+	accepted := 0
+	for sw := 0; sw < sweeps; sw++ {
+		changed := 0
+		for _, v := range order {
+			if len(m.byVar[v]) == 0 {
+				continue
+			}
+			lo, hi := -m.MaxMove, m.MaxMove
+			for _, nb := range []int32{m.V.Prev[v], m.V.Next[v]} {
+				if nb >= 0 {
+					lo, hi = max(lo, int32(x[nb])-m.MaxHead), min(hi, int32(x[nb])+m.MaxHead)
+				}
+			}
+			cur := x[v]
+			best, bestTot := cur, int64(0)
+			for val := lo; val <= hi; val++ {
+				if int8(val) == cur {
+					continue
+				}
+				x[v] = int8(val)
+				clear(dayDelta)
+				var tot int64
+				ok := true
+				for _, ci := range m.byVar[v] {
+					t := &m.Conns[ci]
+					o := m.eval(t, x)
+					if !t.SchedOnly && o.wait < 0 && !m.strand[ci] || o.noNext && !m.noNext[ci] {
+						ok = false
+						break
+					}
+					dd := m.costOf(o, t.SchedOnly) - m.cost[ci]
+					dayDelta[t.Day] += dd
+					tot += dd
+				}
+				x[v] = cur
+				if !ok || tot >= bestTot {
+					continue
+				}
+				better := 0
+				for _, dd := range dayDelta {
+					if dd < 0 {
+						better++
+					}
+				}
+				if better >= need {
+					best, bestTot = int8(val), tot
+				}
+			}
+			if best != cur {
+				x[v] = best
+				for _, ci := range m.byVar[v] {
+					t := &m.Conns[ci]
+					o := m.eval(t, x)
+					m.cost[ci], m.strand[ci], m.noNext[ci] = m.costOf(o, t.SchedOnly), !t.SchedOnly && o.wait < 0, o.noNext
+				}
+				changed++
+			}
+		}
+		accepted += changed
+		if changed == 0 {
+			break
+		}
+	}
+	return accepted
+}
+
+// RandomMoves draws allowed moves: each trip uniform within ±MaxMove and MaxHead of the trip before.
+func (m *TripModel) RandomMoves(rng *rand.Rand) []int8 {
+	x := make([]int8, len(m.V.Keys))
+	for v := range x {
+		lo, hi := -m.MaxMove, m.MaxMove
+		if p := m.V.Prev[v]; p >= 0 {
+			lo, hi = max(lo, int32(x[p])-m.MaxHead), min(hi, int32(x[p])+m.MaxHead)
+		}
+		x[v] = int8(lo + rng.Int31n(hi-lo+1))
+	}
+	return x
+}
+
+// TripDay sums one day under moves.
+type TripDay struct {
+	N, Reached, Stranded, Missed, MissKnown int64 // actual side, the connections with actual times
+	SumWait                                 int64 // seconds, riders reached
+	SchedN, SchedSum, NoNext                int64 // scheduled side, every eligible connection kept
+}
+
+// Sum gives each day's totals under x.
+func (m *TripModel) Sum(x []int8) []TripDay {
+	out := make([]TripDay, len(m.Days))
+	for i := range m.Conns {
+		t := &m.Conns[i]
+		o := m.eval(t, x)
+		s := &out[t.Day]
+		s.SchedN++
+		if o.noNext {
+			s.NoNext++
+		} else {
+			s.SchedSum += int64(o.sched)
+		}
+		if t.SchedOnly {
+			continue
+		}
+		s.N++
+		if o.wait < 0 {
+			s.Stranded++
+		} else {
+			s.Reached++
+			s.SumWait += int64(o.wait)
+		}
+		if o.missKnown || o.wait < 0 {
+			s.MissKnown++
+			if o.missed {
+				s.Missed++
+			}
+		}
+	}
+	return out
+}
+
+// CheckTrips rescores a day's model connections with the calculator's own ActualWait on departure
+// lists shifted trip by trip, and counts connections where the actual wait (or stranding) differs.
+// Connections are matched in the order Add kept them.
+func (m *TripModel) CheckTrips(c *Calc, d *DayData, varOf func(int32) int32, sc TripScope, x []int8, day int16) (checked, differ, unknown int64, example string) {
+	shift := func(line int32) int32 { return sh(x, varOf(line)) }
+	s, a := d.Shifted(shift, shift)
+	k := 0
+	for k < len(m.Conns) && m.Conns[k].Day != day {
+		k++
+	}
+	for i := range d.Conns {
+		cn := &d.Conns[i]
+		if !sc.wants(cn) || !d.Eligible(cn, m.Limit) || sc.RareOnly && !d.rare(cn, c.S.Frequent) {
+			continue
+		}
+		if o0 := d.ActualWait(cn, d.Sched, d.Act, 0, 0, m.Limit, c.S.Lookback); !o0.Known {
+			if k < len(m.Conns) && m.Conns[k].Day == day && m.Conns[k].SchedOnly {
+				k++
+			}
+			continue
+		}
+		t := &m.Conns[k]
+		k++
+		fs := shift(cn.Feeder)
+		o := d.ActualWait(cn, s, a, fs, fs, m.Limit, c.S.Lookback)
+		mo := m.eval(t, x)
+		if !o.Known { // after the moves a departure the rider might catch first is missing: not comparable
+			unknown++
+			continue
+		}
+		checked++
+		if o.Actual != mo.wait || o.NoNext != mo.noNext || !o.NoNext && min(o.Sched, m.Limit) != mo.sched {
+			differ++
+			if example == "" {
+				example = fmt.Sprintf("conn %d: calculator actual %d sched %d nonext %v; model %d %d %v", i, o.Actual, o.Sched, o.NoNext, mo.wait, mo.sched, mo.noNext)
+			}
+		}
+	}
+	return
+}
