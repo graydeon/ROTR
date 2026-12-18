@@ -1,0 +1,24 @@
+# Development
+
+## Test
+
+```
+python -m unittest discover tests
+go test ./...
+```
+
+The Go tests also check vehicle handoffs and how far routes may move, on a hand-made timetable; that the optimizer's route-pair tables give the same score as the retimed departure lists, on the Orient Heights hour; and that a move pushes linked routes by the least they must.
+
+Runs on one real day of one route (Silver Line SL3, 2026-11-12) and checks that times keep increasing past midnight, that every matched line has the scheduled time Boston recorded for that trip and stop, that an unobserved trip still appears, and that a made-up trip is flagged rather than matched.
+
+The subway test does the same on the Blue Line, 2026-11-04, and also checks every arrival and departure against the Parquet file and that each ADDED row is either written unmatched or dropped as a repeat. It is skipped without pyarrow.
+
+## Versions
+
+Version numbers are `0.MINOR.PATCH` until the event log format and the commands are frozen, which will be 1.0.0.
+
+- **MINOR** goes up when rotr can do something it could not do before: a new command, a new city, a new kind of result. 0.1.0 was the Boston bus adapter, 0.2.0 the subway adapter and the wait calculator, 0.3.0 the optimizer.
+- **PATCH** goes up for fixes and corrections to what already exists, including a corrected number in a published result.
+- A change that breaks the event log format or a command's options is a MINOR bump before 1.0.0, and is called out in the release notes.
+
+Pushing a tag `vX.Y.Z` publishes that version to PyPI.
