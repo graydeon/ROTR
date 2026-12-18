@@ -152,6 +152,17 @@ class FeedDay(unittest.TestCase):
         self.assertTrue(lines)
         self.assertTrue(all(x["quality"] == "missing" and not x["actual_arrive"] for x in lines))
 
+    def test_timetable_in_force(self):
+        v = lambda got, start: {"_feed_digest": got, "date_retrieved": got + "T05:15:00Z", "feed_start_date": start}
+        sched = [{"schedule_url": "u", "base64url": "b", "versions": [
+            v("2026-11-01", "20261031"), v("2026-11-08", "20261107"), v("2026-11-20", "20261107")]}]
+        pick = lambda d: feed.timetable_version(sched, "u", d)["_feed_digest"]
+        self.assertEqual(pick("20261106"), "2026-11-01")
+        self.assertEqual(pick("20261107"), "2026-11-08")  # starts Saturday, fetched Sunday morning UTC
+        self.assertEqual(pick("20261119"), "2026-11-08")  # a later revision is not used before it existed
+        self.assertEqual(pick("20261121"), "2026-11-20")
+        self.assertIsNone(feed.timetable_version(sched, "u", "20261030"))
+
     def test_never_due(self):
         n = collections.Counter()
         self.assertIsNone(feed.reached((1000 + feed.LATE + 1, None, 1000, None), n))

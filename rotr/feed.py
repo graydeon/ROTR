@@ -118,16 +118,22 @@ def feeds(inv, cfg, feed_type):
 
 
 def timetable_version(sched, url, date):
-    """The archived timetable in force on a date: the last one retrieved on or before that day
-    whose feed_start_date (when given) has begun. Returns the version dict or None."""
+    """The archived timetable in force on a date: of the versions the archive had that day (UTC) whose
+    feed_start_date (when given) has begun, the one that starts latest, then the latest retrieved.
+    A version starting on the date itself also counts if fetched the next UTC day: the archive often
+    gets it only after that day's service began (Minneapolis: starts Saturday, fetched Sunday 05:15 UTC).
+    Returns the version dict or None."""
     s = next((x for x in sched if x["schedule_url"] == url), None)
     if s is None:
         return None
-    ok = [v for v in s["versions"] if v["date_retrieved"][:10].replace("-", "") <= date
-          and (v["feed_start_date"] or "") <= date]
+    d = datetime.date(int(date[:4]), int(date[4:6]), int(date[6:]))
+    by = (d + datetime.timedelta(1)).isoformat()
+    on = d.isoformat()
+    ok = [v for v in s["versions"] if (v["feed_start_date"] or "") <= date and (
+        v["date_retrieved"][:10] <= on or v["date_retrieved"][:10] == by and v["feed_start_date"] == date)]
     if not ok:
         return None
-    return dict(max(ok, key=lambda v: v["date_retrieved"]), base64url=s["base64url"])
+    return dict(max(ok, key=lambda v: (v["feed_start_date"] or "", v["date_retrieved"])), base64url=s["base64url"])
 
 
 def gtfs_folder(versions, cache):

@@ -25,6 +25,7 @@ type Totals struct {
 	Kinds                   [4]int64       // lines read, by quality
 	G                       [2][2][2]Group // tier, quality (0 measured or predicted, 1 touches estimated), frequent (0) or every 15 min or more (1)
 	Sched                   [2]Group       // every scheduled connection, observed or not; only N and SumSched
+	SchedRare               [2]int64       // of those, onto a route every 15 min or less often (as the "rare" rows)
 	Cut, Unobserved, NoNext [2]int64
 	Unknown                 [2]int64            // a departure the rider might have caught is missing from the log
 	Gap                     [2]map[int32]*Check // by departing route
@@ -75,41 +76,13 @@ func (c *Calc) Day(lines []Line, ntrips int) {
 	for i := range firstPos {
 		firstPos[i], lastPos[i] = 1<<30, -1
 	}
-	longest := map[rd]int32{} // trip with the most stops, per route and direction
-	count := make([]int32, ntrips)
 	for _, l := range lines {
 		if l.Trip >= 0 {
 			firstPos[l.Trip] = min(firstPos[l.Trip], l.Pos)
 			lastPos[l.Trip] = max(lastPos[l.Trip], l.Pos)
-			count[l.Trip]++
 		}
 	}
-	for _, l := range lines {
-		if l.Trip >= 0 {
-			k := rd{l.Route, l.Dir}
-			if b, ok := longest[k]; !ok || count[l.Trip] > count[b] {
-				longest[k] = l.Trip
-			}
-		}
-	}
-	of := map[int32]rd{}
-	for k, t := range longest {
-		of[t] = k
-	}
-	stops := map[rd][]Line{}
-	for _, l := range lines {
-		if k, ok := of[l.Trip]; ok && l.Trip >= 0 {
-			stops[k] = append(stops[k], l)
-		}
-	}
-	patterns := map[rd][]int32{}
-	for k, ls := range stops {
-		sort.Slice(ls, func(i, j int) bool { return ls[i].Pos < ls[j].Pos })
-		for _, l := range ls {
-			patterns[k] = append(patterns[k], l.Stop)
-		}
-	}
-	street := c.streetLinks(patterns)
+	street := c.streets(lines, ntrips)
 
 	sched, act, at := departures(lines, lastPos)
 
@@ -216,6 +189,7 @@ func (c *Calc) connect(f Line, sa int32, cd cand, sched, act map[rds][]dep, line
 	if gap < 0 || gap >= c.S.Frequent {
 		rare = 1
 	}
+	c.SchedRare[tier] += int64(rare)
 
 	aa := or(f.AA, f.AD)
 	if f.Q == Missing || aa == None {
@@ -341,4 +315,41 @@ func departures(lines []Line, lastPos []int32) (sched, act map[rds][]dep, at map
 	}
 
 	return
+}
+
+// streets is the day's street links: each route and direction's longest trip is its stop pattern.
+func (c *Calc) streets(lines []Line, ntrips int) map[rds][]slink {
+	count := make([]int32, ntrips)
+	longest := map[rd]int32{} // trip with the most stops, per route and direction
+	for _, l := range lines {
+		if l.Trip >= 0 {
+			count[l.Trip]++
+		}
+	}
+	for _, l := range lines {
+		if l.Trip >= 0 {
+			k := rd{l.Route, l.Dir}
+			if b, ok := longest[k]; !ok || count[l.Trip] > count[b] {
+				longest[k] = l.Trip
+			}
+		}
+	}
+	of := map[int32]rd{}
+	for k, t := range longest {
+		of[t] = k
+	}
+	stops := map[rd][]Line{}
+	for _, l := range lines {
+		if k, ok := of[l.Trip]; ok && l.Trip >= 0 {
+			stops[k] = append(stops[k], l)
+		}
+	}
+	patterns := map[rd][]int32{}
+	for k, ls := range stops {
+		sort.Slice(ls, func(i, j int) bool { return ls[i].Pos < ls[j].Pos })
+		for _, l := range ls {
+			patterns[k] = append(patterns[k], l.Stop)
+		}
+	}
+	return c.streetLinks(patterns)
 }

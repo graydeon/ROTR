@@ -1,0 +1,3 @@
+"route_id","agency_id","route_short_name","route_long_name","route_desc","route_type","route_url","route_color","route_text_color","route_sort_order"
+"2","0","2","","Franklin Av - Riverside Av - U of M - 8th St SE","3","https://www.metrotransit.org/route/2","771473","ffffff","13"
+"5","0","5","","Brooklyn Ctr - Fremont  - Chicago - 56 St Sta","3","https://www.metrotransit.org/route/5","771473","ffffff","16"

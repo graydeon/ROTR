@@ -128,8 +128,8 @@ func (c *Calc) Report(w io.Writer, minStation int64) {
 			all, obs, m.N+m.Stranded, pct(m.N+m.Stranded, all), e.N+e.Stranded, pct(e.N+e.Stranded, all), obs,
 			c.Unobserved[tier], pct(c.Unobserved[tier], all), c.Unknown[tier], pct(c.Unknown[tier], all),
 			s.MaxWait/60, c.Cut[tier], pct(c.Cut[tier], all))
-		fmt.Fprintf(w, "  every scheduled connection within the limit: %d, average scheduled wait %s min (feeders with no later departure that day: %d)\n",
-			k.N, mins(k.SumSched, k.N), c.NoNext[tier])
+		fmt.Fprintf(w, "  every scheduled connection within the limit: %d, average scheduled wait %s min (feeders with no later departure that day: %d); onto routes every %d min or more: %d (%s)\n",
+			k.N, mins(k.SumSched, k.N), c.NoNext[tier], s.Frequent/60, c.SchedRare[tier], pct(c.SchedRare[tier], k.N))
 		// by the kind of the route left on: GTFS route_type 0 and 1 are trams and metro, 3 is bus
 		kinds := map[string]*Check{}
 		for r, g := range c.Gap[tier] {

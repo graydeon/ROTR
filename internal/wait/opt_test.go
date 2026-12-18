@@ -13,7 +13,7 @@ func TestProblemOrientHeights(t *testing.T) {
 	c := NewCalc(tt, Default)
 	var d *DayData
 	err = Days(c, []string{"testdata/orient-heights.tsv"}, map[string]bool{"2026-11-04": true}, func(date string, l []Line, n int) {
-		d = c.Prepare(date, l, n)
+		d = c.Prepare(date, l, n, false)
 	})
 	if err != nil || d == nil {
 		t.Fatal(err, d == nil)
@@ -96,5 +96,46 @@ func TestPush(t *testing.T) {
 		if x[0] != 0 || x[1] != 0 || x[2] != 0 {
 			t.Errorf("undo left %v", x)
 		}
+	}
+}
+
+// With street connections on, the optimizer sees the same connections the calculator counts:
+// every station one as before, and as many eligible street ones as the calculator's street tier.
+// testdata/msp: Minneapolis routes 2 and 5 (crossing at Franklin and Chicago), 16:00 to 16:30 on
+// 18 November 2026, cut from the live-feed log; no stations there, so street transfers only.
+func TestPrepareStreet(t *testing.T) {
+	tt, err := ReadTimetables([]string{"testdata/msp/gtfs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := NewCalc(tt, Default)
+	var st, both *DayData
+	err = Days(c, []string{"testdata/msp/day.tsv"}, map[string]bool{"2026-11-18": true}, func(date string, l []Line, n int) {
+		c.Day(l, n)
+		st, both = c.Prepare(date, l, n, false), c.Prepare(date, l, n, true)
+	})
+	if err != nil || st == nil {
+		t.Fatal(err, st == nil)
+	}
+	var station, street int64
+	for i := range both.Conns {
+		cn := &both.Conns[i]
+		if !both.Eligible(cn, c.S.MaxWait) {
+			continue
+		}
+		if cn.Street {
+			street++
+		} else {
+			station++
+		}
+	}
+	var want int64
+	for i := range st.Conns {
+		if st.Eligible(&st.Conns[i], c.S.MaxWait) {
+			want++
+		}
+	}
+	if station != want || street != c.Sched[Street].N || street == 0 {
+		t.Errorf("station %d (want %d), street %d (calculator %d, want > 0)", station, want, street, c.Sched[Street].N)
 	}
 }

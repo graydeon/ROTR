@@ -11,6 +11,7 @@ type Conn struct {
 	To      rd     // departing route and direction
 	Station int32  // station of the arrival stop
 	Links   []link // stops of the departing route here, with the time from arrival to ready
+	Street  bool   // a street transfer (to a stop within the street radius), not a station one
 }
 
 // DayData is one service day prepared for the optimizer.
@@ -23,8 +24,9 @@ type DayData struct {
 	Start      []int32 // scheduled start of each trip of the day
 }
 
-// Prepare lists the station connections of one day of lines.
-func (c *Calc) Prepare(date string, lines []Line, ntrips int) *DayData {
+// Prepare lists the station connections of one day of lines, and with street also its street
+// connections, found as the calculator finds them.
+func (c *Calc) Prepare(date string, lines []Line, ntrips int, street bool) *DayData {
 	firstPos := make([]int32, ntrips)
 	lastPos := make([]int32, ntrips)
 	for i := range firstPos {
@@ -38,6 +40,10 @@ func (c *Calc) Prepare(date string, lines []Line, ntrips int) *DayData {
 	}
 	sched, act, at := departures(lines, lastPos)
 	d := &DayData{Date: date, Lines: lines, Sched: sched, Act: act, Start: make([]int32, ntrips)}
+	var streets map[rds][]slink
+	if street {
+		streets = c.streets(lines, ntrips)
+	}
 	for _, l := range lines {
 		if l.Trip >= 0 && l.Pos == firstPos[l.Trip] {
 			d.Start[l.Trip] = or(l.SD, l.SA)
@@ -62,6 +68,21 @@ func (c *Calc) Prepare(date string, lines []Line, ntrips int) *DayData {
 				}
 				d.Conns[j].Links = append(d.Conns[j].Links, ln)
 			}
+		}
+		for _, sl := range streets[rds{rd{f.Route, f.Dir}, f.Stop}] {
+			if len(sched[rds{sl.rd, sl.to}]) == 0 {
+				continue
+			}
+			j := start
+			for j < len(d.Conns) && d.Conns[j].To != sl.rd {
+				j++
+			}
+			if j == len(d.Conns) {
+				d.Conns = append(d.Conns, Conn{Feeder: int32(i), To: sl.rd, Station: c.station[f.Stop], Street: true})
+			} else if !d.Conns[j].Street {
+				continue // a station connection to this route wins, as in the calculator
+			}
+			d.Conns[j].Links = append(d.Conns[j].Links, link{sl.to, sl.walk})
 		}
 	}
 	return d
