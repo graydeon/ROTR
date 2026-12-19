@@ -8,7 +8,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: rotr-opt blocks|run|trips [flags]")
+		fmt.Fprintln(os.Stderr, "usage: rotr-opt blocks|run|trips|hold [flags]")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -18,6 +18,8 @@ func main() {
 		run(os.Args[2:])
 	case "trips":
 		trips(os.Args[2:])
+	case "hold":
+		hold(os.Args[2:])
 	default:
 		fmt.Fprintln(os.Stderr, "rotr-opt: unknown command", os.Args[1])
 		os.Exit(2)

@@ -63,8 +63,38 @@ func NewProblem(d *DayData, routes *Names, b *Blocks, minLayover int32, M int, l
 	}
 	p.base = v
 	p.tables(d, routes)
-	p.vehicles(b, v, minLayover)
+	p.vehicles([]*Blocks{b}, v, minLayover)
 	return p
+}
+
+// VehicleLimits is a Problem without tables: the routes and vehicle constraints of several days'
+// blocks together (the tightest gap where they give the same pair of routes), for Range and Feasible.
+func VehicleLimits(bs []*Blocks, minLayover int32, M int) *Problem {
+	p := &Problem{M: M}
+	v := map[string]int32{}
+	for _, b := range bs {
+		for _, t := range b.Trips {
+			if _, ok := v[t.Route]; !ok {
+				v[t.Route] = 0
+				p.Names = append(p.Names, t.Route)
+			}
+		}
+	}
+	sort.Strings(p.Names)
+	for i, n := range p.Names {
+		v[n] = int32(i)
+	}
+	p.base = v
+	p.vehicles(bs, v, minLayover)
+	return p
+}
+
+// Index is route r's variable, -1 if it does not move.
+func (p *Problem) Index(r string) int32 {
+	if i, ok := p.base[r]; ok {
+		return i
+	}
+	return -1
 }
 
 // NPeriods is the number of weekday periods (Period).
@@ -152,18 +182,20 @@ func (p *Problem) tables(d *DayData, routes *Names) {
 	p.index()
 }
 
-func (p *Problem) vehicles(b *Blocks, v map[string]int32, minLayover int32) {
+func (p *Problem) vehicles(bs []*Blocks, v map[string]int32, minLayover int32) {
 	n := len(p.Names)
 	p.out, p.in = make([][]edge, n), make([][]edge, n)
 	best := map[[2]int32]int{}
-	for _, h := range b.Handoffs {
-		a, c := v[b.Trips[h.A].Route], v[b.Trips[h.B].Route]
-		if a == c {
-			continue
-		}
-		s := int((h.Gap - b.Need(h, minLayover)) / 60)
-		if old, ok := best[[2]int32{a, c}]; !ok || s < old {
-			best[[2]int32{a, c}] = s
+	for _, b := range bs {
+		for _, h := range b.Handoffs {
+			a, c := v[b.Trips[h.A].Route], v[b.Trips[h.B].Route]
+			if a == c {
+				continue
+			}
+			s := int((h.Gap - b.Need(h, minLayover)) / 60)
+			if old, ok := best[[2]int32{a, c}]; !ok || s < old {
+				best[[2]int32{a, c}] = s
+			}
 		}
 	}
 	keys := make([][2]int32, 0, len(best))
@@ -285,6 +317,27 @@ func (p *Problem) push(x []int, r int32, v int, alone bool, buf []change) ([]cha
 		return buf[:0], false
 	}
 	return buf, true
+}
+
+// Push is the move of route r to v with every route the vehicle limits force along, each by the
+// least it must: the routes that change and their new offsets, or false if one would leave
+// [-M, M]. x is left as it was.
+func (p *Problem) Push(x []int, r int32, v int) ([]int32, []int, bool) {
+	ch, ok := p.push(x, r, v, false, nil)
+	if !ok {
+		return nil, nil, false
+	}
+	var rs []int32
+	var vs []int
+	seen := map[int32]bool{}
+	for _, c := range ch {
+		if !seen[c.r] {
+			seen[c.r] = true
+			rs, vs = append(rs, c.r), append(vs, x[c.r])
+		}
+	}
+	undo(x, ch)
+	return rs, vs, true
 }
 
 func (p *Problem) held(r int32) bool { return p.Hold != nil && p.Hold[r] }

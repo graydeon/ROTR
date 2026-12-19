@@ -9,6 +9,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/graydeon/rotr/internal/wait"
 )
@@ -34,6 +35,14 @@ func trips(args []string) {
 	load := fs.String("load", "", "score these moves (trip key, minutes) instead of searching")
 	loadRoutes := fs.String("load-routes", "", "score these route offsets (route, minutes; a header line) instead of searching: every trip of the route moves")
 	byHub := fs.String("by-hub", "", "write test-day totals per hub and day here, hub connections only, before and after the moves")
+	byHubTune := fs.String("by-hub-tune", "", "the same for the tune days")
+	unit := fs.String("unit", "trip", "what moves: trip (each bus trip) or route (one offset for every trip of a route; -max-move is the largest offset)")
+	var blockDays list
+	fs.Var(&blockDays, "blocks", "with -unit route: FEED:YYYYMMDD whose vehicle blocks the offsets must fit, strict stop rule (repeat; the tightest gap wins)")
+	lay := fs.Int("layover", 3, "with -blocks: minimum layover, minutes")
+	guard := fs.Float64("hub-guard", -1, "guarded hub search: no hub may get worse on the tune days by more than this many minutes per connection with actual times (stranded = 180 min); -1: off")
+	floor := fs.Float64("hub-floor", 20, "with -hub-guard: hubs with fewer connections with actual times a tune day are guarded together as one group")
+	shuffleHubs := fs.Bool("shuffle-hubs", false, "with -hub-guard: control, hub labels shuffled between hub stops for the search (reports use the real hubs)")
 	draws := fs.Int("draws", 20, "with -control random: draws")
 	seed := fs.Int64("seed", 1, "random seed")
 	out := fs.String("moves", "", "write the moves here (trip key, minutes)")
@@ -81,6 +90,22 @@ func trips(args []string) {
 		return w
 	}
 	rng := rand.New(rand.NewSource(*seed))
+	if *unit != "trip" && *unit != "route" {
+		check(fmt.Errorf("-unit: trip or route"))
+	}
+	if len(blockDays) > 0 && *unit != "route" {
+		check(fmt.Errorf("-blocks needs -unit route"))
+	}
+	unitKeys := func(keys []string) []string {
+		if *unit == "route" {
+			for i, k := range keys {
+				if k != "" {
+					keys[i] = strings.SplitN(k, "|", 2)[0] + "|0||0"
+				}
+			}
+		}
+		return keys
+	}
 	tv := &wait.TripVars{Index: map[string]int32{}}
 	stopNames := c.StopNs
 	loaded := *load != "" || *loadRoutes != ""
@@ -112,7 +137,7 @@ func trips(args []string) {
 					}
 				}
 			}
-			keys := c.TripKeys(lines, n, stopNames)
+			keys := unitKeys(c.TripKeys(lines, n, stopNames))
 			vars := make([]int32, n)
 			for i, k := range keys {
 				vars[i] = tv.Var(c, k, create)
@@ -130,6 +155,25 @@ func trips(args []string) {
 	check(wait.Days(c, fs.Args(), want(tuneDays), day(mt, true, *control == "shuffle")))
 	if len(mt.Days) != len(tuneDays) {
 		check(fmt.Errorf("tune days found: %d of %d", len(mt.Days), len(tuneDays)))
+	}
+	var vl *wait.Problem
+	var pidx, vidx []int32 // route variable -> vehicle-limit route, and back
+	if len(blockDays) > 0 {
+		var bs []*wait.Blocks
+		for _, fd := range blockDays {
+			i := strings.LastIndex(fd, ":")
+			if i < 0 {
+				check(fmt.Errorf("-blocks: FEED:YYYYMMDD, got %q", fd))
+			}
+			b, err := wait.ReadBlocks(fd[:i], fd[i+1:])
+			check(err)
+			bs = append(bs, b)
+		}
+		vl = wait.VehicleLimits(bs, int32(*lay*60), *move)
+		vidx = make([]int32, len(vl.Names))
+		for i, r := range vl.Names { // every route a push can reach needs a variable
+			vidx[i] = tv.Var(c, r+"|0||0", true)
+		}
 	}
 	tv.Link()
 	mt.V = tv
@@ -151,8 +195,16 @@ func trips(args []string) {
 	}
 	grow()
 
-	fmt.Printf("SINGLE-TRIP CEILING (NOT A VALID TIMETABLE: no vehicle limits). Each bus trip moves as a whole by whole minutes within +-%d; neighbouring trips of a route and direction keep their gap within %d min; a move must lower the objective in total and on at least %.0f%% of tune days, strand no more riders and lose no last connection of the day\n",
-		*move, *head, 100**majority)
+	if *unit == "route" {
+		valid := "NOT A VALID TIMETABLE: no vehicle limits"
+		if len(blockDays) > 0 {
+			valid = "vehicle limits below"
+		}
+		fmt.Printf("ONE OFFSET PER ROUTE (%s). Every trip of a bus route moves by the same whole minutes within +-%d; one route at a time, no route pushed along", valid, *move)
+	} else {
+		fmt.Printf("SINGLE-TRIP CEILING (NOT A VALID TIMETABLE: no vehicle limits). Each bus trip moves as a whole by whole minutes within +-%d; neighbouring trips of a route and direction keep their gap within %d min", *move, *head)
+	}
+	fmt.Printf("; a move must lower the objective in total and on at least %.0f%% of tune days, strand no more riders and lose no last connection of the day\n", 100**majority)
 	fmt.Printf("SCOPE: %s transfers%s; ready = arrival + walk + %d s\n", *tiers, map[bool]string{true: ", onto routes every 15 min or less often only", false: ""}[*rare], s.Slack)
 	if mt.Buffer > 0 {
 		fmt.Printf("OBJECTIVE: actual wait on the tune days, no reward below %d s (%d min beyond the walk), + %d min per missed connection; stranded = 180 min\n", mt.Buffer, *buffer, *penalty)
@@ -175,14 +227,49 @@ func trips(args []string) {
 	}
 	fmt.Printf("trips that may move: %d (bus trips seen on the tune days); tune connections %d (%d with actual times)\n", len(tv.Keys), len(mt.Conns), countKnown(mt))
 
+	if vl != nil {
+		pidx = make([]int32, len(tv.Keys))
+		for v := range pidx {
+			pidx[v] = vl.Index(tv.Route[v])
+		}
+		mt.NetStrand = true
+		mt.Move = func(x []int8, v int32, val int8) ([]int32, []int8, bool) {
+			if pidx[v] < 0 {
+				return nil, nil, false
+			}
+			rs, vs, ok := vl.Push(offsets(vl, pidx, x), pidx[v], int(val))
+			if !ok {
+				return nil, nil, false
+			}
+			vars, vals := make([]int32, len(rs)), make([]int8, len(rs))
+			for k, r := range rs {
+				if vidx[r] < 0 {
+					return nil, nil, false
+				}
+				vars[k], vals[k] = vidx[r], int8(vs[k])
+			}
+			return vars, vals, true
+		}
+		fmt.Printf("VEHICLES: one offset per route must fit the vehicle blocks of %s (minimum layover %d min; a vehicle driving to another stop keeps its whole gap, the stop id must match; a route's move pushes the routes its vehicles tie to it, each by the least it must; a move may strand riders on the tune days only if it unstrands as many): a valid timetable\n", strings.Join(blockDays, ", "), *lay)
+	}
+	if *guard >= 0 {
+		hubGuard(c, mt, *floor, *guard, *shuffleHubs, rng)
+	}
 	mt.Index(x)
 	if *control != "random" && !loaded {
 		order := make([]int32, len(tv.Keys))
 		for i := range order {
 			order[i] = int32(i)
 		}
+		start := time.Now()
+		mt.Progress = func(sw, n int) {
+			fmt.Fprintf(os.Stderr, "sweep %d: %d moves, %s\n", sw, n, time.Since(start).Round(time.Second))
+		}
 		n := mt.Descent(x, *sweeps, order)
 		fmt.Printf("search: %d moves accepted\n", n)
+		if vl != nil && !vl.Feasible(offsets(vl, pidx, x)) {
+			check(fmt.Errorf("search left the vehicle limits"))
+		}
 	}
 
 	ms := newModel()
@@ -190,7 +277,7 @@ func trips(args []string) {
 	var checked, differ, unknown int64
 	var example string
 	check(wait.Days(c, fs.Args(), want(testDays), func(date string, lines []wait.Line, n int) {
-		keys := c.TripKeys(lines, n, stopNames)
+		keys := unitKeys(c.TripKeys(lines, n, stopNames))
 		vars := make([]int32, n)
 		for i, k := range keys {
 			vars[i] = tv.Var(c, k, loaded)
@@ -252,6 +339,9 @@ func trips(args []string) {
 	summary("TEST DAYS (not seen by the search)", ms, x0, x)
 	if *byHub != "" {
 		writeHubs(*byHub, c, ms, x0, x)
+	}
+	if *byHubTune != "" {
+		writeHubs(*byHubTune, c, mt, x0, x)
 	}
 	if *out != "" {
 		f, err := os.Create(*out)
@@ -514,7 +604,12 @@ func writeHubs(path string, c *wait.Calc, m *wait.TripModel, x0, x []int8) {
 		}
 		return -1
 	}
-	a, b := m.SumBy(x0, group), m.SumBy(x, group)
+	writeHubRows(path, c, m.Days, m.SumBy(x0, group), m.SumBy(x, group))
+}
+
+// writeHubRows writes per hub and day the totals before (a) and after (b).
+func writeHubRows(path string, c *wait.Calc, days []string, a, b map[int32][]wait.TripDay) {
+	g := c.HubGroups()
 	stops := map[int32]int{}
 	for _, h := range g {
 		if h >= 0 {
@@ -531,7 +626,7 @@ func writeHubs(path string, c *wait.Calc, m *wait.TripModel, x0, x []int8) {
 	w := bufio.NewWriter(f)
 	fmt.Fprintln(w, "hub\tname\tstops\tdate\tsched_n\tn\treached0\twait0\tmissed0\tmissknown0\tstranded0\treached1\twait1\tmissed1\tmissknown1\tstranded1")
 	for _, h := range hubs {
-		for i, d := range m.Days {
+		for i, d := range days {
 			p, q := a[h][i], b[h][i]
 			fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", c.StopNs.Name(h), c.StopName(h), stops[h], d,
 				p.SchedN, p.N, p.Reached, p.SumWait, p.Missed, p.MissKnown, p.Stranded, q.Reached, q.SumWait, q.Missed, q.MissKnown, q.Stranded)
@@ -539,4 +634,75 @@ func writeHubs(path string, c *wait.Calc, m *wait.TripModel, x0, x []int8) {
 	}
 	check(w.Flush())
 	check(f.Close())
+}
+
+// offsets gives the vehicle-limit problem's offsets for route variables x.
+func offsets(vl *wait.Problem, pidx []int32, x []int8) []int {
+	px := make([]int, len(vl.Names))
+	for v, i := range pidx {
+		if i >= 0 {
+			px[i] = int(x[v])
+		}
+	}
+	return px
+}
+
+// hubGuard turns the search into the guarded hub search: hub connections are grouped by hub
+// (hubs under floor connections with actual times a tune day together), and no group may lose
+// more than guard minutes a connection. With shuffle, hub stops swap labels at random first.
+func hubGuard(c *wait.Calc, m *wait.TripModel, floor, guard float64, shuffle bool, rng *rand.Rand) {
+	g := append([]int32(nil), c.HubGroups()...)
+	if shuffle {
+		var at []int
+		var lab []int32
+		for i, h := range g {
+			if h >= 0 {
+				at, lab = append(at, i), append(lab, h)
+			}
+		}
+		rng.Shuffle(len(lab), func(i, j int) { lab[i], lab[j] = lab[j], lab[i] })
+		for k, i := range at {
+			g[i] = lab[k]
+		}
+	}
+	count := map[int32]int64{}
+	of := func(t *wait.TConn) int32 {
+		if int(t.Stop) < len(g) {
+			return g[t.Stop]
+		}
+		return -1
+	}
+	for i := range m.Conns {
+		if h := of(&m.Conns[i]); h >= 0 && !m.Conns[i].SchedOnly {
+			count[h]++
+		}
+	}
+	dense := map[int32]int32{}
+	small := int32(-1)
+	nd := float64(len(m.Days))
+	group := make([]int32, len(m.Conns))
+	for i := range m.Conns {
+		h := of(&m.Conns[i])
+		switch {
+		case h < 0:
+			group[i] = -1
+			continue
+		case float64(count[h])/nd < floor:
+			if small < 0 {
+				small = int32(len(dense))
+				dense[-2] = small
+			}
+			group[i] = small
+			continue
+		}
+		k, ok := dense[h]
+		if !ok {
+			k = int32(len(dense))
+			dense[h] = k
+		}
+		group[i] = k
+	}
+	m.SetGroups(group, len(dense), int64(math.Round(guard*60)))
+	fmt.Printf("HUB GUARD: no hub may end more than %.2f min a connection with actual times worse on the tune days (stranded = 180 min); %d hubs of %.0f+ such connections a tune day guarded one by one, the rest as one group; objective as above over every connection in scope%s\n",
+		guard, len(dense)-map[bool]int{true: 1, false: 0}[small >= 0], floor, map[bool]string{true: "; CONTROL: hub labels shuffled between hub stops for the search", false: ""}[shuffle])
 }

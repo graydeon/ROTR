@@ -141,9 +141,34 @@ A valid timetable (0.4.0). Stranded summed over the 13 days.
 | 11180 | Lyndale Ave N & West Broadway | 4 | 886 | 12.12 | 12.77 | +0.650 | 8.95 | 9.70 | 11 | 36 | 1/13 | +0.465 | +0.840 |
 | 5754 | Boone Ave & Aldi | 2 | 97 | 25.60 | 26.22 | +0.618 | 5.08 | 6.94 | 0 | 20 | 6/13 | -0.527 | +1.940 |
 
+## Searches aimed at hubs (Part 1b)
+
+The searches above aimed at the city average. Here the search aims at hub transfers with a hard rule: no hub may end more than 0.05 min a connection worse on the tune days, and the city average may not get worse. Hubs with fewer than 20 connections with times a tune day are guarded together as one group. Same split: tune 31 days, 8 Sep to 29 Oct; test 19 days, 2 Nov to 3 Dec. Each search runs on real delays and on the timetable alone (every vehicle on time), since the timetable alone found the whole single-trip gain. Control: the same search with hub labels shuffled between hub stops, so the guard protects groups that are not hubs.
+
+Both bars on the test days (see [roadmap](roadmap.md)). Hubs that count for the hub bar are named on the tune days only, then checked on the test days.
+
+```
+rotr-opt trips ... -tiers hub -hub-guard 0.05 [-control schedule] [-shuffle-hubs] -by-hub-tune T.hubs -by-hub S.hubs
+python3 bench/hubbar.py NAME T.hubs S.hubs
+```
+
+**Single trips, ±3 min, no vehicle limits (a ceiling).** Hub connections with predicted times, 15.60 min before.
+
+| Search | Tune change | Test change | Missed, test | Stranded, test | Hubs saving 0.5+ min, steadily (share of hub connections) | 1+ min | Losing 0.25+ | Named on tune, kept on test (share) | City bar | Hub bar |
+|---|---|---|---|---|---|---|---|---|---|---|
+| City objective, no guard (published) | −0.154 | −0.101 | 8.21% → 8.20% | 9,698 → 8,919 | 6 (0.6%) | 1 (0.1%) | 3 | 7 → 5 (0.6%) | no | no |
+| Guarded, real delays | −0.151 | −0.098 | → 8.21% | → 8,945 | 6 (0.6%) | 1 (0.1%) | 2 | 6 → 5 (0.6%) | no | no |
+| Guarded, timetable only | −0.613 | −0.080 | → 8.96% | → 10,198 | 6 (0.9%) | 1 (0.1%) | 11 | 81 → 3 (0.8%) | no | no |
+| Control: real, hub labels shuffled | −0.152 | −0.100 | → 8.21% | → 8,943 | 5 (0.5%) | 1 (0.1%) | 3 | 8 → 5 (0.5%) | no | no |
+| Control: timetable only, shuffled | −0.617 | −0.076 | → 8.95% | → 10,162 | 5 (0.9%) | 1 (0.1%) | 12 | 86 → 4 (0.8%) | no | no |
+
+Hubs named on the tune days and still saving 0.5+ min steadily on the test days, guarded search on real delays: Normandale Community College (−1.05 min, 211 connections a day), Co Rd H P&R & Mounds View Blvd (−0.88, 37), Northtown Transit Center (−0.87, 226), Starlite Transit Center (−0.76, 496), Winnetka Ave N & 42nd Ave N (−0.52, 195). On the timetable alone: Normandale (−2.77), Northtown (−0.92), Washington Ave & Coffman Union (−0.51, 1,067).
+
+**Reading.** The guard changes almost nothing: the city-aimed search was already close to it on the tune days. Shuffled labels do as well as real ones, so the hub structure is not what the search finds. On the timetable alone, the search names 81 hubs on the tune days and only 3 survive the test days. It fits the tune days' timetable, which its guard cannot see beyond. In every run, hubs the guard protected on tune days lose 0.25+ min on test days (Louisiana Transit Center, +0.66 on real delays). Neither bar is met.
+
 ## Limits
 
-- Both searches aimed at the city average, not at any hub. A search aimed at one hub might gain more there; not tested.
+- The searches in the first tables aimed at the city average; Part 1b aims at hubs with a guard. A search aimed at one hub alone was not tested.
 - Hubs are defined by the hub rule only; street transfers near a hub are not counted here.
 - Predicted times: 72% of test-day visits. A hub's coverage varies.
 - Data from Metro Transit (see [Minneapolis](minneapolis.md#data-and-terms)); Metro Transit does not endorse ROTR.

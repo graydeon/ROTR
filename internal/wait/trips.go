@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"runtime"
 	"sort"
+	"sync"
 )
 
 // Single-trip retiming, a ceiling experiment: every bus trip, as a whole, may move by whole
@@ -59,6 +61,32 @@ type TripModel struct {
 	known    int64 // connections with actual times
 	MaxHead  int32 // minutes the gap between neighbouring trips may change
 	Majority float64
+	// Move, if set, gives the variables that must move with v set to val and their values (v
+	// first; vehicle limits), or false if the move is not allowed.
+	Move func(x []int8, v int32, val int8) ([]int32, []int8, bool)
+	// Guarded search (SetGroups): every group's connections with actual times may lose at most
+	// Guard seconds each in total against no move; Weight, if set, scores each group's change
+	// per connection times its weight instead of the plain total.
+	// NetStrand: a move may strand some riders if it unstrands as many (and lose last connections
+	// if it saves as many); otherwise no connection may become stranded or lose its last one.
+	NetStrand bool
+	Progress  func(sweep, moves int) // called after each sweep, if set
+	Group     []int32                // per connection, -1: no group
+	Guard     int64
+	Weight    []float64
+	gN        []int64
+	gTot      []int64
+}
+
+// SetGroups puts each connection in a group (-1: none) for the guarded search.
+func (m *TripModel) SetGroups(group []int32, ngroups int, guard int64) {
+	m.Group, m.Guard = group, guard
+	m.gN, m.gTot = make([]int64, ngroups), make([]int64, ngroups)
+	for i, g := range group {
+		if g >= 0 && !m.Conns[i].SchedOnly {
+			m.gN[g]++
+		}
+	}
 }
 
 // TripKeys names each trip of a day's lines: route|direction|first stop|start, "" if it has none.
@@ -349,13 +377,14 @@ func (m *TripModel) Index(x []int8) {
 
 // Descent moves one trip at a time to its best value: the objective must fall in total and on at
 // least Majority of the days, no more riders stranded and no last connection lost on those days,
-// and each neighbouring gap of the route and direction within MaxHead of the timetable's.
+// and each neighbouring gap of the route and direction within MaxHead of the timetable's. With
+// groups, no group may end more than Guard seconds a connection worse than with no moves.
 // Returns the moves accepted. order fixes the sweep order.
 func (m *TripModel) Descent(x []int8, sweeps int, order []int32) int {
 	nd := len(m.Days)
 	need := int(math.Ceil(m.Majority * float64(nd)))
-	dayDelta := make([]int64, nd)
 	accepted := 0
+	workers := runtime.GOMAXPROCS(0)
 	for sw := 0; sw < sweeps; sw++ {
 		changed := 0
 		for _, v := range order {
@@ -369,56 +398,203 @@ func (m *TripModel) Descent(x []int8, sweeps int, order []int32) int {
 				}
 			}
 			cur := x[v]
-			best, bestTot := cur, int64(0)
+			var vals []move
 			for val := lo; val <= hi; val++ {
 				if int8(val) == cur {
 					continue
 				}
-				x[v] = int8(val)
-				clear(dayDelta)
-				var tot int64
-				ok := true
-				for _, ci := range m.byVar[v] {
-					t := &m.Conns[ci]
-					o := m.eval(t, x)
-					if !t.SchedOnly && o.wait < 0 && !m.strand[ci] || o.noNext && !m.noNext[ci] {
-						ok = false
-						break
+				mv := move{[]int32{v}, []int8{int8(val)}}
+				if m.Move != nil {
+					vs, xs, ok := m.Move(x, v, int8(val))
+					if !ok {
+						continue
 					}
-					dd := m.costOf(o, t.SchedOnly) - m.cost[ci]
-					dayDelta[t.Day] += dd
-					tot += dd
+					mv = move{vs, xs}
 				}
-				x[v] = cur
-				if !ok || tot >= bestTot {
-					continue
-				}
-				better := 0
-				for _, dd := range dayDelta {
-					if dd < 0 {
-						better++
-					}
-				}
-				if better >= need {
-					best, bestTot = int8(val), tot
+				vals = append(vals, mv)
+			}
+			n := 0
+			for _, u := range vals[:min(1, len(vals))] {
+				for _, w := range u.vars {
+					n += len(m.byVar[w])
 				}
 			}
-			if best != cur {
-				x[v] = best
-				for _, ci := range m.byVar[v] {
-					t := &m.Conns[ci]
-					o := m.eval(t, x)
-					m.cost[ci], m.strand[ci], m.noNext[ci] = m.costOf(o, t.SchedOnly), !t.SchedOnly && o.wait < 0, o.noNext
+			score := make([]float64, len(vals))
+			okv := make([]bool, len(vals))
+			try := func(i int, y []int8, t *trial) { score[i], okv[i] = m.try(y, vals[i], need, t) }
+			if n*len(vals) < 200000 || workers == 1 {
+				t := m.newTrial()
+				for i := range vals {
+					try(i, x, t)
 				}
+			} else {
+				var wg sync.WaitGroup
+				next := make(chan int)
+				for w := 0; w < min(workers, len(vals)); w++ {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						y, t := append([]int8(nil), x...), m.newTrial()
+						for i := range next {
+							try(i, y, t)
+						}
+					}()
+				}
+				for i := range vals {
+					next <- i
+				}
+				close(next)
+				wg.Wait()
+			}
+			best, bestScore := -1, 0.0
+			for i := range vals {
+				if okv[i] && score[i] < bestScore {
+					best, bestScore = i, score[i]
+				}
+			}
+			if best >= 0 {
+				mv := vals[best]
+				for k, w := range mv.vars {
+					x[w] = mv.vals[k]
+				}
+				t := m.newTrial()
+				m.conns(mv, t, func(ci int32) {
+					c := &m.Conns[ci]
+					o := m.eval(c, x)
+					cost := m.costOf(o, c.SchedOnly)
+					if m.Group != nil && m.Group[ci] >= 0 {
+						m.gTot[m.Group[ci]] += cost - m.cost[ci]
+					}
+					m.cost[ci], m.strand[ci], m.noNext[ci] = cost, !c.SchedOnly && o.wait < 0, o.noNext
+				})
 				changed++
 			}
 		}
 		accepted += changed
+		if m.Progress != nil {
+			m.Progress(sw+1, changed)
+		}
 		if changed == 0 {
 			break
 		}
 	}
 	return accepted
+}
+
+// move sets variables to values together.
+type move struct {
+	vars []int32
+	vals []int8
+}
+
+type trial struct {
+	day     []float64
+	gd      []int64
+	touched []int32
+	stamp   []int32 // generation each connection was last seen in, for moves of several variables
+	gen     int32
+}
+
+func (m *TripModel) newTrial() *trial {
+	return &trial{day: make([]float64, len(m.Days)), gd: make([]int64, len(m.gN))}
+}
+
+// conns calls f once for each connection a move touches.
+func (m *TripModel) conns(mv move, t *trial, f func(ci int32)) {
+	if len(mv.vars) == 1 {
+		for _, ci := range m.byVar[mv.vars[0]] {
+			f(ci)
+		}
+		return
+	}
+	if t.stamp == nil {
+		t.stamp = make([]int32, len(m.Conns))
+	}
+	t.gen++
+	for _, w := range mv.vars {
+		for _, ci := range m.byVar[w] {
+			if t.stamp[ci] != t.gen {
+				t.stamp[ci] = t.gen
+				f(ci)
+			}
+		}
+	}
+}
+
+// try scores a move (x is left as it was): the change of the objective, and whether the move is allowed.
+func (m *TripModel) try(x []int8, mv move, need int, t *trial) (float64, bool) {
+	old := make([]int8, len(mv.vars))
+	for k, w := range mv.vars {
+		old[k], x[w] = x[w], mv.vals[k]
+	}
+	defer func() {
+		for k := len(mv.vars) - 1; k >= 0; k-- {
+			x[mv.vars[k]] = old[k]
+		}
+	}()
+	clear(t.day)
+	for _, g := range t.touched {
+		t.gd[g] = 0
+	}
+	t.touched = t.touched[:0]
+	var tot float64
+	var strand, noNext int
+	ok := true
+	m.conns(mv, t, func(ci int32) {
+		if !ok {
+			return
+		}
+		c := &m.Conns[ci]
+		o := m.eval(c, x)
+		s := !c.SchedOnly && o.wait < 0
+		if s != m.strand[ci] {
+			strand += map[bool]int{true: 1, false: -1}[s]
+		}
+		if o.noNext != m.noNext[ci] {
+			noNext += map[bool]int{true: 1, false: -1}[o.noNext]
+		}
+		if !m.NetStrand && (s && !m.strand[ci] || o.noNext && !m.noNext[ci]) {
+			ok = false
+			return
+		}
+		dd := m.costOf(o, c.SchedOnly) - m.cost[ci]
+		if dd == 0 {
+			return
+		}
+		w := 1.0
+		if m.Group != nil {
+			g := m.Group[ci]
+			if g >= 0 {
+				if t.gd[g] == 0 {
+					t.touched = append(t.touched, g)
+				}
+				t.gd[g] += dd
+			}
+			if m.Weight != nil {
+				w = 0
+				if g >= 0 {
+					w = m.Weight[g]
+				}
+			}
+		}
+		t.day[c.Day] += w * float64(dd)
+		tot += w * float64(dd)
+	})
+	if !ok || tot >= 0 || strand > 0 || noNext > 0 {
+		return 0, false
+	}
+	for _, g := range t.touched {
+		if m.gTot[g]+t.gd[g] > m.Guard*m.gN[g] {
+			return 0, false
+		}
+	}
+	better := 0
+	for _, dd := range t.day {
+		if dd < 0 {
+			better++
+		}
+	}
+	return tot, better >= need
 }
 
 // RandomMoves draws allowed moves: each trip uniform within ±MaxMove and MaxHead of the trip before.
