@@ -19,7 +19,11 @@ The bar, set beforehand. A lever passes either way:
 - **City:** 0.25 min less wait per connection on unseen days, or 1 point fewer missed connections, keeping at least half the tune-day gain, with no more stranded riders.
 - **Hubs** (added December 2026): the hubs that count are named from the tune days only (saving 0.5 min or more per connection there, better on 2/3 of tune days and in every tune week), then checked on the unseen days. On those days they must still save 0.5 min or more, be better on 2/3 of days and in every week, and carry 5% or more of hub connections. The city average must be no worse, and no hub may lose 0.25 min or more. Hubs with fewer than 20 connections with actual times a day are left out of the counts.
 
-The learned holding rule is the first lever to pass a bar on unseen days. The bar counts connections; once riders are estimated, that rule costs more rider time than it saves. Each result holds for the city, dates and levers named, no more.
+A holding rule must also pass a third test (added 22 December 2026):
+
+- **Riders, for holding:** its estimated net rider-minutes on unseen days (wait saved, minus the delay to riders on the bus and to those who board later) must be above zero in every sensitivity case: loads at half, as estimated and double, with riders per connection from the survey and from a flat 15%, 25% and 35% of alightings ([how it is counted](holding.md#counting-riders)). The two bars above count connections, and a hold delays everyone already on the bus.
+
+The learned holding rule with H = 180 s was the first lever to pass a bar on unseen days: the city bar, on missed connections. It fails the rider count in all twelve cases. The rule chosen on riders is above zero in 7 of the 12, so it does not pass either. No holding rule passes so far. Each result holds for the city, dates and levers named, no more.
 
 Next:
 
