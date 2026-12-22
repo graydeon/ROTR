@@ -13,11 +13,14 @@ Done:
 - Short holds, first-stop holds and controls ([holding](holding.md#short-holds-first-stops-and-controls)): holds of 60 and 90 s gain more per minute held and fall under the bar; holding only at a trip's first stop does nothing even as a ceiling; holding for every promised connection, or for random pairs the learner did not pick, does about as well per minute held as the learned rule.
 - Riders counted, as estimates ([holding](holding.md#counting-riders)): with riders on the bus from Fall 2024 stop counts and riders per connection from the 2022 on-board survey, every version that holds for connections in general costs riders 6 to 25 times the waiting it saves, the rule that passed the city bar included. A rule of about 50 pairs chosen on riders comes out slightly ahead, undecided within the range of doubt. `rotr-opt rules` prints the rider evidence per rule.
 - Searches aimed at hubs, with no hub allowed to lose ([per hub](hubs-minneapolis.md#searches-aimed-at-hubs-part-1b)): neither single trips nor one offset per route meets either bar.
+- Retiming weighted by estimated riders, Minneapolis ([results](retiming-riders.md)): on unseen days the valid timetable (one offset per route, vehicle blocks kept) changes estimated wait by 0.001 min per transferring rider, and the ceiling (single trips, no vehicle limits) by 0.056. Neither meets the rider bar.
 
 The bar, set beforehand. A lever passes either way:
 
 - **City:** 0.25 min less wait per connection on unseen days, or 1 point fewer missed connections, keeping at least half the tune-day gain, with no more stranded riders.
 - **Hubs** (added December 2026): the hubs that count are named from the tune days only (saving 0.5 min or more per connection there, better on 2/3 of tune days and in every tune week), then checked on the unseen days. On those days they must still save 0.5 min or more, be better on 2/3 of days and in every week, and carry 5% or more of hub connections. The city average must be no worse, and no hub may lose 0.25 min or more. Hubs with fewer than 20 connections with actual times a day are left out of the counts.
+
+- **Riders, for retiming** (added 22 December 2026): the city bar with estimated transferring riders as the unit. On unseen days they wait 0.25 min less each, or miss 1 point fewer of their connections, with at least half the tune-day gain kept and no more riders stranded, under both rider estimates (survey and flat). The connection bars stay and are reported beside it.
 
 A holding rule must also pass a third test (added 22 December 2026):
 

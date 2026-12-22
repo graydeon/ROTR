@@ -11,7 +11,7 @@ Data from Metro Transit, a service of the Metropolitan Council.
 - **Stop boardings and alightings** (Metropolitan Council, "Transit Stops Boardings and Alightings", Minnesota Geospatial Commons id `us-mn-state-metc-trans-stop-boardings-alightings`, read 2026-12-21): public domain under the same Act, with the same disclaimer. Average weekday boardings and alightings per stop, route and direction, with the scheduled trips there; the most recent data are for Fall 2024, from automatic passenger counters on buses and fare systems on rail, with unusual days left out. Its record says it shows stop-level patterns only and cannot be summed to route or system ridership.
 - **On-board survey** (Metropolitan Council, "Travel Behavior Inventory (TBI) 2022 Transit On Board Survey", id `us-mn-state-metc-society-tbi-transit-onboard2022`, read 2026-12-21): public domain under the same Act, with the same disclaimer. 21,278 weekday records from April to December 2022, weighted to riders: the route ridden, the stops boarded and left, and the routes ridden before and after.
 
-ROTR uses the last two only for the [rider estimates](holding.md#counting-riders) on the holding page. Neither is redistributed here.
+ROTR uses the last two only for the [rider estimates](holding.md#counting-riders) on the holding page and in [retiming by riders](retiming-riders.md). Neither is redistributed here.
 
 The record's disclaimer, in full:
 
@@ -45,5 +45,7 @@ The timetable marks no stations (its 30 parent stations each serve one route), s
 **One offset per bus route** (0.4.0, street transfers before the hub tier existed; strict vehicle rule; tuned 2, 3, 4, 5, 16, 17 November, tested 18, 19, 23, 24, 25, 30 November): scheduled wait 14.68 to 14.57 min (−0.80%), actual 15.62 to 15.53 min (−0.086) on predicted connections (53% of eligible), missed 8.06% to 8.18%.
 
 **Single trips, ceiling** (`rotr-opt trips`): see [retiming](retiming.md#single-trips). The most found on days the search had not seen is 0.11 min per connection, below the bar. A search that sees only the timetable, no delays, finds the same 0.11.
+
+**By riders:** [retiming by riders](retiming-riders.md). Weighting connections by estimated riders does not reach the rider bar: 0.001 min per transferring rider for a valid timetable, 0.056 for the ceiling.
 
 **Per hub:** [Minneapolis, per hub](hubs-minneapolis.md). Single-trip moves spread a small gain over most hubs; one offset per route trades between hubs, saving a minute or more at 9 and losing a quarter of a minute or more at 33.

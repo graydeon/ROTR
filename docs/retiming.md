@@ -1,5 +1,7 @@
 # Retiming
 
+Everything on this page counts connections, each the same unless a row says otherwise. The search weighted by estimated riders is on its own page: [retiming by riders, Minneapolis](retiming-riders.md).
+
 `rotr-opt` (Go) gives each bus route one offset in whole minutes, both directions and every trip of the day, so that riders wait less at station transfers, without needing more buses.
 
 ```
