@@ -166,6 +166,8 @@ Hubs named on the tune days and still saving 0.5+ min steadily on the test days,
 
 **Reading.** The guard changes almost nothing: the city-aimed search was already close to it on the tune days. Shuffled labels do as well as real ones, so the hub structure is not what the search finds. On the timetable alone, the search names 81 hubs on the tune days and only 3 survive the test days. It fits the tune days' timetable, which its guard cannot see beyond. In every run, hubs the guard protected on tune days lose 0.25+ min on test days (Louisiana Transit Center, +0.66 on real delays). Neither bar is met.
 
+**One offset per route.** The same split, with vehicle blocks kept; five searches: real delays without the guard, real delays and timetable only with it, and both with hub labels shuffled. None meets either bar. Hub transfers change by −0.0004 to +0.007 min on the test days (+0.0045 without the guard, which moved 7 routes), and missed connections by less than 0.01 points. At most one hub is named on the tune days and kept on the test days, a small one.
+
 ## Limits
 
 - The searches in the first tables aimed at the city average; Part 1b aims at hubs with a guard. A search aimed at one hub alone was not tested.
