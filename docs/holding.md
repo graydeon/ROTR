@@ -72,4 +72,16 @@ With positioned times mixed in: hub scope −0.213 min and 1.10 points fewer mis
 
 **Limits.** All of the limits above still apply. The arrivals used to judge the rule are the same feed's last predictions, not recorded arrivals, so a feed that is wrong in the same way throughout would not show here. One city, one autumn, Monday to Thursday.
 
+## The rules as a table
+
+`rotr-opt rules` writes any saved rule set as a plain text table, with the tune-day evidence for each rule:
+
+```
+rotr-opt hold ... -pair-stats PAIRS. TUNE.tsv.gz
+python3 bench/holdrules.py PAIRS.180 180 10 11 > RULES.tsv
+rotr-opt rules -pair-stats PAIRS. -city Minneapolis -days 2026-09-08,... RULES.tsv > TABLE.tsv
+```
+
+One line per rule: stop, from route, to route, time of day, maximum hold; then the days it fired, holds, connection-minutes gained, vehicle-minutes of hold, and gained per minute held. Lines starting with `#` give the city, the tune days and the limits. The city and days are what you type; the files do not record them. Two things to know when reading a ratio: a stranded connection counts as 180 min, and a pair is credited with everything its connections gained, even where another pair's hold did it.
+
 Data from Metro Transit, a service of the Metropolitan Council (see [Minneapolis](minneapolis.md#data-and-terms)); Metro Transit does not endorse ROTR.
