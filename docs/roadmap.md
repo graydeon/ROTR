@@ -10,6 +10,8 @@ Done:
 - Ceiling tests, no vehicle limits ([retiming](retiming.md#ceiling-tests)): aiming at real delays, rider weights, an offset per time of day, all three together (Boston), and single trips moved by up to 3 minutes (Minneapolis, [results](retiming.md#single-trips)).
 - Holding ceiling, Minneapolis ([holding](holding.md)): buses wait up to 60, 120 or 180 s for late connecting riders, with perfect knowledge of arrivals. It clears the bar at every H, at a cost of 0.5% to 3% more bus time; riders on board are not counted.
 - Learned holding rule, Minneapolis ([holding](holding.md#learned-rule-test-days)): pairs chosen on tune days, buses knowing only the live feed's predictions. On unseen days it passes the city bar on missed connections (hub transfers 8.2% to 7.0%), not on wait (0.2498 min), for about 1% more bus time. It does not pass the hub bar.
+- Short holds, first-stop holds and controls ([holding](holding.md#short-holds-first-stops-and-controls)): holds of 60 and 90 s gain more per minute held and fall under the bar; holding only at a trip's first stop does nothing even as a ceiling; holding for every promised connection, or for random pairs the learner did not pick, does about as well per minute held as the learned rule.
+- Riders counted, as estimates ([holding](holding.md#counting-riders)): with riders on the bus from Fall 2024 stop counts and riders per connection from the 2022 on-board survey, every version that holds for connections in general costs riders 6 to 25 times the waiting it saves, the rule that passed the city bar included. A rule of about 50 pairs chosen on riders comes out slightly ahead, undecided within the range of doubt. `rotr-opt rules` prints the rider evidence per rule.
 - Searches aimed at hubs, with no hub allowed to lose ([per hub](hubs-minneapolis.md#searches-aimed-at-hubs-part-1b)): neither single trips nor one offset per route meets either bar.
 
 The bar, set beforehand. A lever passes either way:
@@ -17,7 +19,7 @@ The bar, set beforehand. A lever passes either way:
 - **City:** 0.25 min less wait per connection on unseen days, or 1 point fewer missed connections, keeping at least half the tune-day gain, with no more stranded riders.
 - **Hubs** (added December 2026): the hubs that count are named from the tune days only (saving 0.5 min or more per connection there, better on 2/3 of tune days and in every tune week), then checked on the unseen days. On those days they must still save 0.5 min or more, be better on 2/3 of days and in every week, and carry 5% or more of hub connections. The city average must be no worse, and no hub may lose 0.25 min or more. Hubs with fewer than 20 connections with actual times a day are left out of the counts.
 
-The learned holding rule is the first lever to pass a bar on unseen days. Riders already on board are not counted in it. Each result holds for the city, dates and levers named, no more.
+The learned holding rule is the first lever to pass a bar on unseen days. The bar counts connections; once riders are estimated, that rule costs more rider time than it saves. Each result holds for the city, dates and levers named, no more.
 
 Next:
 

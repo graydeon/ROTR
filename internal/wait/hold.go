@@ -126,3 +126,6 @@ func (d *DayData) Rare(cn *Conn, frequent int32) bool { return d.rare(cn, freque
 
 // IsBus reports whether a route (interned id) is a bus route (route_type 3).
 func (c *Calc) IsBus(route int32) bool { return c.routeType[c.Routes.Name(route)] == "3" }
+
+// ToRD is the departing route and direction of a connection.
+func (cn *Conn) ToRD() (route int32, dir int8) { return cn.To.route, cn.To.dir }

@@ -34,7 +34,11 @@ func writeRules(w io.Writer, path, stats, city, days string) error {
 	if err != nil {
 		return err
 	}
-	type evidence struct{ days, holds, sec, gain int64 }
+	type evidence struct {
+		days, holds, sec, gain int64
+		saved, delayed         float64 // estimated rider-seconds, when the statistics carry them
+	}
+	riders := false
 	byH := map[string]map[string]evidence{}
 	load := func(h string) (map[string]evidence, error) {
 		b, err := os.ReadFile(stats + h)
@@ -47,8 +51,8 @@ func writeRules(w io.Writer, path, stats, city, days string) error {
 			if i == 0 {
 				continue
 			}
-			if len(f) != 9 {
-				return nil, fmt.Errorf("%s%s line %d: want 9 columns, got %d", stats, h, i+1, len(f))
+			if len(f) != 9 && len(f) != 11 {
+				return nil, fmt.Errorf("%s%s line %d: want 9 columns, or 11 with rider estimates, got %d", stats, h, i+1, len(f))
 			}
 			var v [5]int64
 			for j := range v {
@@ -56,7 +60,17 @@ func writeRules(w io.Writer, path, stats, city, days string) error {
 					return nil, fmt.Errorf("%s%s line %d: %w", stats, h, i+1, err)
 				}
 			}
-			out[strings.Join(f[:4], "\t")] = evidence{v[0], v[1], v[2], v[4]}
+			e := evidence{days: v[0], holds: v[1], sec: v[2], gain: v[4]}
+			if len(f) == 11 {
+				riders = true
+				if e.saved, err = strconv.ParseFloat(f[9], 64); err != nil {
+					return nil, fmt.Errorf("%s%s line %d: %w", stats, h, i+1, err)
+				}
+				if e.delayed, err = strconv.ParseFloat(f[10], 64); err != nil {
+					return nil, fmt.Errorf("%s%s line %d: %w", stats, h, i+1, err)
+				}
+			}
+			out[strings.Join(f[:4], "\t")] = e
 		}
 		return out, nil
 	}
@@ -86,8 +100,16 @@ func writeRules(w io.Writer, path, stats, city, days string) error {
 		if e.sec > 0 {
 			ratio = fmt.Sprintf("%.2f", float64(e.gain)/float64(e.sec))
 		}
-		rows = append(rows, fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%d\t%d\t%.1f\t%.1f\t%s", f[0], f[1], f[2], timeOfDay[p], f[4],
-			e.days, e.holds, float64(e.gain)/60, float64(e.sec)/60, ratio))
+		row := fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%d\t%d\t%.1f\t%.1f\t%s", f[0], f[1], f[2], timeOfDay[p], f[4],
+			e.days, e.holds, float64(e.gain)/60, float64(e.sec)/60, ratio)
+		if riders {
+			per := "-"
+			if e.sec > 0 {
+				per = fmt.Sprintf("%.1f", e.delayed/float64(e.sec))
+			}
+			row += fmt.Sprintf("\t%s\t%.1f\t%.1f\t%.1f", per, e.saved/60, e.delayed/60, (e.saved-e.delayed)/60)
+		}
+		rows = append(rows, row)
 	}
 	ds := strings.Split(days, ",")
 	sort.Strings(ds)
@@ -96,11 +118,21 @@ func writeRules(w io.Writer, path, stats, city, days string) error {
 	fmt.Fprintln(w, "# Rule: at the stop, a bus of to_route waits up to max_hold_s for a late from_route vehicle whose riders the timetable promised that departure.")
 	fmt.Fprintln(w, "# time_of_day is when the waiting bus's trip starts, not when it reaches the stop.")
 	fmt.Fprintln(w, "# Limit: a first-order estimate; a held bus is not slowed further by the riders it picks up.")
-	fmt.Fprintln(w, "# Limit: the cost to riders already on board is not counted; there is no ridership data. Gains count connections, not riders.")
+	if riders {
+		fmt.Fprintln(w, "# Riders are ESTIMATED, not measured: average counts and a survey of other years laid over this timetable, the same at every time of day.")
+		fmt.Fprintln(w, "# riders_delayed is the average number of riders a hold delays: those on the bus when it holds plus those who board later on the trip (transfers in left out).")
+		fmt.Fprintln(w, "# rider_min_saved is the wait saved on the pair's connections times their riders (a stranded rider counts as 60 min); rider_min_delayed is the minutes held times the riders delayed; rider_min_net is the first minus the second.")
+	} else {
+		fmt.Fprintln(w, "# Limit: the cost to riders already on board is not counted; no rider estimate was given. Gains count connections, not riders.")
+	}
 	fmt.Fprintf(w, "# connection_min_gained is the actual wait saved on all the pair's connections, whichever pair's hold saved it; a stranded connection counts as %d min, so a few of them can make a ratio very large.\n", wait.StrandedWait/60)
 	fmt.Fprintln(w, "# Limit: evidence assumes arrivals were known exactly and every pair was held for at once; it is why a rule was considered, not a result on unseen days.")
 	fmt.Fprintln(w, "# Limit: for this city and these dates only.")
-	fmt.Fprintln(w, "stop\tfrom_route\tto_route\ttime_of_day\tmax_hold_s\tdays_fired\tholds\tconnection_min_gained\tvehicle_min_held\tgained_per_held")
+	head := "stop\tfrom_route\tto_route\ttime_of_day\tmax_hold_s\tdays_fired\tholds\tconnection_min_gained\tvehicle_min_held\tgained_per_held"
+	if riders {
+		head += "\triders_delayed\trider_min_saved\trider_min_delayed\trider_min_net"
+	}
+	fmt.Fprintln(w, head)
 	for _, r := range rows {
 		fmt.Fprintln(w, r)
 	}

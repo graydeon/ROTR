@@ -8,6 +8,10 @@ Data from Metro Transit, a service of the Metropolitan Council.
 
 - **Timetable (GTFS):** public domain. The agency's metadata record says, under access constraints, that the dataset is public domain under the Minnesota Government Data Practices Act (Minnesota Statutes Chapter 13). The record asks that anyone passing the data on include the record and its disclaimer. A copy is kept beside the test fixture: [tests/fixture/feed/msp/metro-transit-gtfs-metadata.html](https://github.com/graydeon/rotr/blob/main/tests/fixture/feed/msp/metro-transit-gtfs-metadata.html) (from the Minnesota Geospatial Commons, archived 2025-05-20).
 - **Live feed (GTFS-realtime):** Metro Transit states no terms for it.
+- **Stop boardings and alightings** (Metropolitan Council, "Transit Stops Boardings and Alightings", Minnesota Geospatial Commons id `us-mn-state-metc-trans-stop-boardings-alightings`, read 2026-12-21): public domain under the same Act, with the same disclaimer. Average weekday boardings and alightings per stop, route and direction, with the scheduled trips there; the most recent data are for Fall 2024, from automatic passenger counters on buses and fare systems on rail, with unusual days left out. Its record says it shows stop-level patterns only and cannot be summed to route or system ridership.
+- **On-board survey** (Metropolitan Council, "Travel Behavior Inventory (TBI) 2022 Transit On Board Survey", id `us-mn-state-metc-society-tbi-transit-onboard2022`, read 2026-12-21): public domain under the same Act, with the same disclaimer. 21,278 weekday records from April to December 2022, weighted to riders: the route ridden, the stops boarded and left, and the routes ridden before and after.
+
+ROTR uses the last two only for the [rider estimates](holding.md#counting-riders) on the holding page. Neither is redistributed here.
 
 The record's disclaimer, in full:
 

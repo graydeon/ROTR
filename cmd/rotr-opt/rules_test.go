@@ -36,6 +36,20 @@ func TestWriteRules(t *testing.T) {
 			t.Errorf("missing %q in\n%s", want, b.String())
 		}
 	}
+	// statistics with rider estimates: 600 s held delaying 3,000 rider-seconds, 9,000 rider-seconds of wait saved
+	put("r60", head[:len(head)-1]+"\trider_wait_saved_s\trider_delay_s\n"+"S1\t10\t20\t0\t12\t15\t600\t40\t9000\t9000\t3000\n")
+	b.Reset()
+	if err := writeRules(&b, put("r.tsv", "h\nS1\t10\t20\t0\t60\n"), filepath.Join(dir, "r"), "testville", "2026-01-05"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"ESTIMATED, not measured", "\trider_min_net\n", "\t15.00\t5.0\t150.0\t50.0\t100.0\n"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("missing %q in\n%s", want, b.String())
+		}
+	}
+	if strings.Contains(b.String(), "is not counted") {
+		t.Errorf("rider table still says riders are not counted:\n%s", b.String())
+	}
 	if err := writeRules(&b, put("bad.tsv", "h\nS9\t1\t2\t0\t60\n"), stats, "x", "d"); err == nil {
 		t.Error("a rule without evidence was written")
 	}

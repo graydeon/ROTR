@@ -59,6 +59,7 @@ type dep struct{ t, line int32 }
 type Calc struct {
 	S              Settings
 	Routes, StopNs *Names
+	TripNames      *Names  // trip ids of the day Days is handing out
 	stops          []*Stop // by interned stop id; nil when not in stops.txt
 	station        []int32 // stop id -> id of its station (itself when it has no parent)
 	links          map[int32][]link

@@ -69,6 +69,7 @@ func Days(c *Calc, paths []string, want map[string]bool, fn func(date string, li
 			}
 		}
 		if want[day] {
+			c.TripNames = trips
 			fn(day, lines, trips.Len())
 		}
 	}
