@@ -98,7 +98,7 @@ Scheduled wait saved per estimated rider, tune days' timetable (31 Mondays to Th
 - Meeting many routes costs most: 3.1 to 3.3 falls to about 1.
 - "Added up" counts a meeting from both sides, so it can exceed the joint result.
 - In the rows "added up" and "everything together" no offset is over half the route's own headway, unless the row says up to 30 min. That reaches every way two regular routes can meet.
-- The joint search moves one route, direction and period at a time until nothing improves. It is not proven the best. The main searches ran from 8 to 16 starts, which end within about 0.1 min of each other (0.2 with one offset all day). On real delays, "up to 30 min" and "rail stays put" ran once, from the best offsets of the first row, so a better set may exist.
+- The joint search moves one route, direction and period at a time until nothing improves. It is not proven the best. The main searches ran from 8 to 16 starts, which end within about 0.1 min of each other (0.2 with one offset all day). On real delays, "up to 30 min" ran twice, from the best timetable offsets (shown) and from the first row's, which ended at 0.32 and 0.25: the start matters there. "Rail stays put" ran once.
 
 **On unseen days, actual waits.** Offsets chosen on the tune days, scored on the 19 test days with the calculator. Change in wait per estimated rider, minutes. The rider bar asks for 0.25 less under both estimates, with no more riders stranded.
 
@@ -107,7 +107,10 @@ Scheduled wait saved per estimated rider, tune days' timetable (31 Mondays to Th
 | Real delays | both | **−0.29** | **−0.23** | 11.1% → 10.9% | 10 → 6 / 15 → 9 | no |
 | Real delays | survey | −0.40 | −0.04 | 11.1% → 11.2% | 10 → 6 / 11 → 10 | no |
 | Real delays | flat | −0.12 | −0.27 | 11.1% → 10.8% | 9 → 8 / 15 → 8 | no |
-| Real delays, offsets up to 30 min | both | **−0.32** | **−0.25** | 11.1% → 10.9% | 10 → 6 / 15 → 8 | no |
+| Real delays, offsets up to 30 min | both | −0.57 | −0.53 | 11.0% → 11.4% | 11 → 5 / 15 → 7 | no |
+| The same, day not shortened | both | **−0.23** | **−0.16** | 11.0% → 10.9% | 11 → 5 / 15 → 7 | no |
+| First row, day not shortened | both | **−0.22** | **−0.16** | 11.1% → 10.7% | 10 → 6 / 15 → 9 | no |
+| Only the shortening, nothing lined up | both | −0.26 | −0.25 | 11.0% → 11.3% | 11 → 13 / 15 → 16 | no |
 | Real delays, rail stays put | both | −0.28 | −0.19 | 11.1% → 11.0% | 10 → 7 / 15 → 9 | no |
 | Real delays, one offset per route and direction all day | both | **−0.12** | **−0.07** | 11.0% → 11.2% | 11 → 7 / 15 → 10 | no |
 | Timetable | both | −0.22 | −0.16 | 11.1% → 13.2% | 11 → 15 / 13 → 22 | no |
@@ -117,13 +120,14 @@ Scheduled wait saved per estimated rider, tune days' timetable (31 Mondays to Th
 | Timetable, rail stays put | both | −0.23 | −0.17 | 11.1% → 12.9% | 11 → 16 / 15 → 22 | no |
 | Timetable, one offset per route and direction all day | both | −0.13 | +0.03 | 11.0% → 12.5% | 11 → 13 / 15 → 11 | no |
 
-**The ceiling is about as high as the bar.** It depends on how strictly the headways are kept:
+**No set of offsets that keeps the headways reached the bar, even with no vehicle limits.** The set that reaches it under both estimates on real delays also shortens the day:
 
-- **All day, one offset per route and direction: no.** 0.12 and 0.07 min, at most half the bar.
-- **Within each period, offsets up to half the headway: just short.** 0.29 and 0.23.
-- **Within each period, offsets up to 30 min: just there.** 0.32 and 0.25.
+- Offsets that differ by period change the gap where one period meets the next. The search uses that: early trips later, late trips earlier. In the row with 0.57 and 0.53 the last period ends up about 31 minutes closer to the first, on average over routes; in the first row about 6.
+- Shifting all routes alike by those period averages lines nothing up, and still saves 0.26 and 0.25. That is service pushed together, not better timing.
+- Taking the averages back out leaves every meeting within a period as it was. **What is left is 0.23 and 0.16**, and 0.22 and 0.16 for the first row. These sets were not searched again under that limit, so a better one may exist.
+- **One offset per route and direction all day keeps every headway exactly: 0.12 and 0.07.** Here the limit is 30 min.
 
-With one offset all day the limit is 30 min. Offsets that differ by period change the gap where one period meets the next. In the last two versions the last period moves about 6 or 7 minutes closer to the first, on average over routes. The best earlier ceiling was 0.056 (single trips up to 3 min).
+The best earlier ceiling was 0.056 (single trips up to 3 min).
 
 - **A valid timetable has to give some of this up**, to vehicles and to the rules above. How much is not measured.
 - **It depends on who transfers where.** Weighted by one estimate alone and real delays, the ceiling passes on that one and gains 0.04 to 0.12 on the other.
@@ -132,7 +136,7 @@ With one offset all day the limit is 30 min. Offsets that differ by period chang
 - **Missing buses.** After the offsets, 1.2% of riders have a connection that can no longer be measured, because the log lacks a bus they might have caught. They are left out before and after. If they are counted as waiting for the next bus the log does have, which is too long, the first row is −0.20 and −0.15.
 - **Riders who do not transfer** are assumed not to mind. That is an assumption.
 
-**The row with 0.46 and 0.39 is not a pass.** Its offsets, up to 30 min and chosen on the timetable, move the last period about 25 minutes closer to the first, so the headways are not kept. More riders miss their connection, and more are stranded under the survey estimate. Counting the riders left out (as above), it saves 0.17 and 0.05.
+**The row with 0.46 and 0.39 is not a pass either.** Its last period is about 25 minutes closer to the first. More riders miss their connection, and more are stranded under the survey estimate.
 
 **Cross-checks.** With one offset per whole route, buses only, up to 15 min and real delays, each route's best alone adds up to 0.08 min a rider on the tune days; [the earlier page](retiming-riders.md#why-the-valid-timetable-barely-moves) found about 0.06 with vehicles pushing routes along. The published `rotr-opt trips` scorer, given one set of bus offsets from here, gives the same waits to the third decimal when the riders above are counted its way.
 
@@ -176,6 +180,7 @@ Headway is the largest part in all three. The paper check holds in all three.
 
 ## Not tested
 
+- A search by period that is not allowed to shorten the day.
 - A valid timetable with offsets by period: vehicles, no route worse on most days, no last connection lost.
 - How often the routes run. The headway part is measured, not what changing it would cost.
 - A joint search for Boston or New York, or any other season.
