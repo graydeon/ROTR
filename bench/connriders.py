@@ -8,18 +8,25 @@ COUNTS: weekday boardings and alightings per stop, route and direction (as bench
 SURVEY: the Travel Behavior Inventory 2022 transit on-board survey, weekday records.
 FEED_DIR: one timetable, for each route's direction letters.
 
-OUT, one line per kind of connection (stop, from route, from direction, to route, to direction):
+OUT, one line per kind of connection (stop, from route, from direction, to route, to direction)
+and period of the feeder's scheduled arrival (0: before 9:00, 1: to 13:30, 2: to 16:00, 3: to 18:30,
+4: after), riders per connection:
 
-  riders_survey  The survey's weighted share of each route's riders who transfer next to each
+  riders_survey_day  The survey's weighted share of each route's riders who transfer next to each
                  other route, times the route's counted weekday boardings: riders a day from
                  route A to route B. They are placed on the places where A meets B in proportion
                  to A's alightings there times B's boardings there, and shared equally among the
                  day's connections of that kind, never more per connection than the average
                  alightings of one trip of A at the stop.
-  riders_flat25  A's alightings at the stop, a flat 25% of them transferring, shared among the
-                 departing routes and directions by their boardings there. Scale it for another rate.
+  riders_flat25_day  A's average alightings per trip at the stop, a flat 25% of them transferring,
+                 shared among the departing routes and directions by their boardings there. Scale it
+                 for another rate. A trip never sends on more than 25% of its alightings.
+  riders_survey, riders_flat25  The same two with time of day: every kind keeps its riders a day, but
+                 its connections in a period carry more or fewer, by the survey's share of
+                 transferring riders who boarded in that period against the period's share of
+                 connections; one set of shares for feeders on rail and rapid bus, one for local bus.
 
-ESTIMATES, not counts: other years' riders laid over this timetable, no time of day.
+ESTIMATES, not counts: other years' riders laid over this timetable.
 """
 import csv
 import json
@@ -44,6 +51,39 @@ def rid(name):
     return RENAMED.get(r, r)
 
 
+PERIODS = 5
+
+
+def periods(t):
+    """share of each period in a survey answer to "what time did you board" (one-hour bands)"""
+    if t == "1:00 pm - 2:00 pm":
+        return [0, .5, .5, 0, 0]
+    if t.startswith("Before"):
+        h = 5
+    elif t.startswith("After"):
+        h = 21
+    else:
+        h = int(t.split(":")[0]) % 12 + (12 if t.split()[1] == "pm" else 0)
+        if t.startswith("6:31"):
+            h = 19
+    p = 0 if h < 9 else 1 if h < 13 else 2 if h < 16 else 3 if h < 18.5 else 4
+    return [float(i == p) for i in range(PERIODS)]
+
+
+def factors(share, used):
+    """riders per connection in each period relative to the day's average: share of transferring
+    riders over share of rider-weighted connections"""
+    s, u = sum(share), sum(used)
+    return [(a / s) / (b / u) if b else 0.0 for a, b in zip(share, used)]
+
+
+def by_period(day, n, f):
+    """riders per connection in each period; n connections a day in each, f relative riders. The
+    total over the day stays day * sum(n)."""
+    k = sum(a * b for a, b in zip(n, f))
+    return [day * sum(n) * x / k for x in f] if k else [day] * len(n)
+
+
 def main(argv):
     keys, counts, survey, feed, out = argv
     letter = {}
@@ -63,6 +103,8 @@ def main(argv):
     has = {k[0] for k in on}
     # survey: riders of A who transfer next to B, as a share of A's riders
     T, S = defaultdict(float), defaultdict(float)
+    share = {True: [0.0] * PERIODS, False: [0.0] * PERIODS}  # rail and rapid bus, or local bus
+    rapid = set(NAMED.values())
     with open(survey, encoding="latin-1", newline="") as f:
         for r in csv.DictReader(f):
             w = float(r["pe_adjusted_ulw"] or 0)
@@ -70,17 +112,21 @@ def main(argv):
             S[a] += w
             if r["trip_next_route"]:
                 T[a, rid(r["trip_next_route"])] += w
+                if r["time_on"]:
+                    for i, x in enumerate(periods(r["time_on"])):
+                        share[a in rapid][i] += x * w
     N = {ab: t / S[ab[0]] * tot[ab[0]] for ab, t in T.items() if tot.get(ab[0])}
     # kinds of connection
-    kn, kto = defaultdict(int), {}
+    kn, kto, kp = defaultdict(int), {}, defaultdict(lambda: [0] * PERIODS)
     days, best = 0, defaultdict(int)
     for path in keys.split(","):
         with open(path) as f:
             days += int(f.readline().rstrip("\n").split("days=")[1])
             for line in f:
-                s, a, da, b, db, to, n = line.rstrip("\n").split("\t")
+                s, a, da, b, db, p, to, n = line.rstrip("\n").split("\t")
                 k = (s, a, da, b, db)
                 kn[k] += int(n)
+                kp[k][int(p)] += int(n)
                 best[k, to] += int(n)
                 if best[k, to] > best[k, kto.get(k)]:
                     kto[k] = to
@@ -94,22 +140,39 @@ def main(argv):
         wsum[a, b] += w[k]
         bshare[s, a, da] += on.get((b, letter.get((b, db)), kto[k]), 0.0)
     placed = flat = capped = 0.0
+    rows = []
+    for k in sorted(kn):
+        s, a, da, b, db = k
+        per_day = kn[k] / days
+        rs = N.get((a, b), 0.0) * w[k] / wsum[a, b] / per_day if wsum[a, b] > 0 else 0.0
+        ka = (a, letter.get((a, da)), s)
+        if a in has:  # no more riders can transfer than get off a trip here
+            cap = off.get(ka, 0.0) / trips[ka] if trips.get(ka) else 0.0
+            capped += max(0.0, rs - cap) * per_day
+            rs = min(rs, cap)
+        sh = bshare[s, a, da]
+        rf = 0.25 * off.get(ka, 0.0) / trips[ka] * on.get((b, letter.get((b, db)), kto[k]), 0.0) / sh if sh > 0 and trips.get(ka) else 0.0
+        placed += rs * per_day
+        flat += rf * per_day
+        rows.append((k, rs, rf))
+    # time of day
+    f = []
+    for e in (1, 2):
+        used = {True: [0.0] * PERIODS, False: [0.0] * PERIODS}
+        for r in rows:
+            for p in range(PERIODS):
+                used[r[0][1] in rapid][p] += r[e] * kp[r[0]][p]
+        f.append({c: factors(share[c], used[c]) for c in used if sum(used[c])})
     with open(out, "w") as o:
-        o.write("stop\tfrom_route\tfrom_direction\tto_route\tto_direction\triders_survey\triders_flat25\n")
-        for k in sorted(kn):
-            s, a, da, b, db = k
-            per_day = kn[k] / days
-            rs = N.get((a, b), 0.0) * w[k] / wsum[a, b] / per_day if wsum[a, b] > 0 else 0.0
-            ka = (a, letter.get((a, da)), s)
-            if a in has:  # no more riders can transfer than get off a trip here
-                cap = off.get(ka, 0.0) / trips[ka] if trips.get(ka) else 0.0
-                capped += max(0.0, rs - cap) * per_day
-                rs = min(rs, cap)
-            sh = bshare[s, a, da]
-            rf = 0.25 * off.get((a, letter.get((a, da)), s), 0.0) * on.get((b, letter.get((b, db)), kto[k]), 0.0) / sh / per_day if sh > 0 else 0.0
-            placed += rs * per_day
-            flat += rf * per_day
-            o.write("%s\t%.5f\t%.5f\n" % ("\t".join(k), rs, rf))
+        o.write("stop\tfrom_route\tfrom_direction\tto_route\tto_direction\tperiod\triders_survey\triders_flat25\triders_survey_day\triders_flat25_day\n")
+        for k, rs, rf in rows:
+            c = k[1] in rapid
+            s, t = (by_period(x, kp[k], g[c]) if x else [0.0] * PERIODS for x, g in zip((rs, rf), f))
+            for p in range(PERIODS):
+                if kp[k][p]:
+                    o.write("%s\t%d\t%.5f\t%.5f\t%.5f\t%.5f\n" % ("\t".join(k), p, s[p], t[p], rs, rf))
+    for c, name in ((True, "rail and rapid bus"), (False, "local bus")):
+        print(f"{name}: transferring riders by period {[round(x / sum(share[c]), 3) for x in share[c]]}; riders per connection against the day's average, survey {[round(x, 2) for x in f[0][c]]}, flat {[round(x, 2) for x in f[1][c]]}")
     allN, allS, allT = sum(N.values()), sum(S.values()), sum(T.values())
     conns = sum(kn.values()) / days
     print(f"survey: {allS:.0f} weighted weekday boardings, {allT:.0f} ({100 * allT / allS:.1f}%) transfer next to a named route")

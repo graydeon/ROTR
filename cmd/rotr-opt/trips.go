@@ -2,11 +2,13 @@ package main
 
 import (
 	"bufio"
+	"compress/gzip"
 	"flag"
 	"fmt"
 	"math"
 	"math/rand"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -46,6 +48,11 @@ func trips(args []string) {
 	draws := fs.Int("draws", 20, "with -control random: draws")
 	seed := fs.Int64("seed", 1, "random seed")
 	out := fs.String("moves", "", "write the moves here (trip key, minutes)")
+	ridersPath := fs.String("riders", "", "ESTIMATED riders per connection (bench/connriders.py): results are also given per estimated rider, for every estimate in the file")
+	longWait := fs.Int("long-wait", 0, "an actual wait longer than this many minutes counts as stranded (a missed last bus of the morning is not an 18-hour wait); 0: every wait counts as it is")
+	riderWeight := fs.String("rider-weight", "", "with -riders: the search counts each connection by this estimate (a column of the file); without it, every connection the same")
+	singles := fs.String("singles", "", "write every move tried alone from no moves here, with what it would change on the tune days and the rules it breaks, and run nothing else")
+	byKind := fs.String("by-kind", "", "with -riders: write totals per kind of connection and day here (gzip), tune and test days, before and after the moves")
 	fs.BoolVar(&wait.UsePositions, "positions", false, "count positioned lines (from vehicle positions) as observed; reports then say MIXED")
 	fs.Parse(args)
 	if len(feeds) == 0 || *tune == "" || *test == "" || fs.NArg() == 0 {
@@ -72,7 +79,7 @@ func trips(args []string) {
 	sc.RareOnly = *rare
 	tuneDays, testDays := strings.Split(*tune, ","), strings.Split(*test, ",")
 	newModel := func() *wait.TripModel {
-		m := &wait.TripModel{MaxMove: int32(*move), MaxHead: int32(*head), Limit: 3600, Majority: *majority}
+		m := &wait.TripModel{MaxMove: int32(*move), MaxHead: int32(*head), Limit: 3600, Majority: *majority, LongWait: int32(*longWait * 60)}
 		switch *objective {
 		case "plain":
 		case "buffer":
@@ -152,6 +159,7 @@ func trips(args []string) {
 		}
 	}
 	mt := newModel()
+	mt.Lean = *ridersPath != "" // memory
 	check(wait.Days(c, fs.Args(), want(tuneDays), day(mt, true, *control == "shuffle")))
 	if len(mt.Days) != len(tuneDays) {
 		check(fmt.Errorf("tune days found: %d of %d", len(mt.Days), len(tuneDays)))
@@ -211,6 +219,9 @@ func trips(args []string) {
 	} else {
 		fmt.Printf("OBJECTIVE: average actual wait on the tune days; stranded = 180 min\n")
 	}
+	if *longWait > 0 {
+		fmt.Printf("LONG WAITS: an actual wait over %d min counts as stranded, before and after\n", *longWait)
+	}
 	fmt.Printf("%s; \"actual\" below means %s\n", c.Sources(), c.Observed())
 	if *control == "shuffle" {
 		fmt.Printf("CONTROL: tune-day delays swapped at random between trips of the same route and direction, each day\n")
@@ -252,10 +263,35 @@ func trips(args []string) {
 		}
 		fmt.Printf("VEHICLES: one offset per route must fit the vehicle blocks of %s (minimum layover %d min; a vehicle driving to another stop keeps its whole gap, the stop id must match; a route's move pushes the routes its vehicles tie to it, each by the least it must; a move may strand riders on the tune days only if it unstrands as many): a valid timetable\n", strings.Join(blockDays, ", "), *lay)
 	}
+	var riders map[string][]float64
+	var ests []string
+	if *ridersPath != "" {
+		riders, ests = readRiders(*ridersPath)
+		fmt.Printf("RIDERS: ESTIMATES from %s, never measured; tune connections with no actual times are left out of the tune days' scheduled figures\n", *ridersPath)
+	}
+	if *riderWeight != "" {
+		e := slices.Index(ests, *riderWeight)
+		if e < 0 {
+			check(fmt.Errorf("-rider-weight: %q is not in %v", *riderWeight, ests))
+		}
+		mt.W = kindWeights(c, mt, riders, len(ests))[e]
+		fmt.Printf("OBJECTIVE WEIGHTS: each connection counts by its estimated riders (%s)\n", *riderWeight)
+	}
 	if *guard >= 0 {
 		hubGuard(c, mt, *floor, *guard, *shuffleHubs, rng)
 	}
 	mt.Index(x)
+	if *singles != "" {
+		f, err := os.Create(*singles)
+		check(err)
+		nd := float64(len(mt.Days))
+		fmt.Fprintln(f, "key\tminutes\tvehicles_allow\tmoves_with_it\tobjective_change_min_day\ttune_days_better\tstranded_net\tstranded_net_weighted\tlast_departures_lost_net")
+		for _, r := range mt.Single(x) {
+			fmt.Fprintf(f, "%s\t%d\t%v\t%d\t%.2f\t%d\t%d\t%.3f\t%d\n", tv.Keys[r.V], r.Val, r.Allowed, r.Vars, r.Change/60/nd, r.Better, r.Strand, r.StrandRiders, r.NoNext)
+		}
+		check(f.Close())
+		return
+	}
 	if *control != "random" && !loaded {
 		order := make([]int32, len(tv.Keys))
 		for i := range order {
@@ -304,8 +340,22 @@ func trips(args []string) {
 
 	if *control == "random" {
 		var tu, te []float64
+		wt, ws := kindWeights(c, mt, riders, len(ests)), kindWeights(c, ms, riders, len(ests))
 		for i := 0; i < *draws; i++ {
-			r := mt.RandomMoves(rng)
+			var r []int8
+			if vl != nil {
+				r = make([]int8, len(tv.Keys))
+				px := vl.Random(rng, 3)
+				for v := range r {
+					if pidx[v] >= 0 {
+						r[v] = int8(px[pidx[v]])
+					}
+				}
+			} else {
+				r = mt.RandomMoves(rng)
+			}
+			riderLines(fmt.Sprintf("DRAW%d-TUNE", i), mt, x0, r, wt, ests)
+			riderLines(fmt.Sprintf("DRAW%d-TEST", i), ms, x0, r, ws, ests)
 			tu = append(tu, change(mt.Sum(x0), mt.Sum(r)))
 			te = append(te, change(ms.Sum(x0), ms.Sum(r)))
 		}
@@ -337,6 +387,14 @@ func trips(args []string) {
 	fmt.Println()
 	summary("TUNE DAYS", mt, x0, x)
 	summary("TEST DAYS (not seen by the search)", ms, x0, x)
+	if riders != nil {
+		wt, ws := kindWeights(c, mt, riders, len(ests)), kindWeights(c, ms, riders, len(ests))
+		riderLines("TUNE", mt, x0, x, wt, ests)
+		riderLines("TEST", ms, x0, x, ws, ests)
+		if *byKind != "" {
+			writeKinds(*byKind, c, []kindSet{{"tune", mt, wt}, {"test", ms, ws}}, x0, x)
+		}
+	}
 	if *byHub != "" {
 		writeHubs(*byHub, c, ms, x0, x)
 	}
@@ -705,4 +763,83 @@ func hubGuard(c *wait.Calc, m *wait.TripModel, floor, guard float64, shuffle boo
 	m.SetGroups(group, len(dense), int64(math.Round(guard*60)))
 	fmt.Printf("HUB GUARD: no hub may end more than %.2f min a connection with actual times worse on the tune days (stranded = 180 min); %d hubs of %.0f+ such connections a tune day guarded one by one, the rest as one group; objective as above over every connection in scope%s\n",
 		guard, len(dense)-map[bool]int{true: 1, false: 0}[small >= 0], floor, map[bool]string{true: "; CONTROL: hub labels shuffled between hub stops for the search", false: ""}[shuffle])
+}
+
+func kindName(c *wait.Calc, k wait.Kind) string {
+	return fmt.Sprintf("%s\t%s\t%d\t%s\t%d\t%d", c.StopNs.Name(k.Stop), c.Routes.Name(k.From), k.FromDir, c.Routes.Name(k.To), k.ToDir, k.Period)
+}
+
+// kindWeights gives, per estimate, the riders of each of a model's kinds of connection (0: none).
+func kindWeights(c *wait.Calc, m *wait.TripModel, riders map[string][]float64, n int) [][]float32 {
+	out := make([][]float32, n)
+	for e := range out {
+		out[e] = make([]float32, len(m.Kinds))
+	}
+	for i, k := range m.Kinds {
+		for e, v := range riders[kindName(c, k)] {
+			out[e][i] = float32(v)
+		}
+	}
+	return out
+}
+
+// riderLines prints one RIDERS line per estimate: days, then riders on connections with actual
+// times, their average wait, share missed and riders stranded, before and after.
+func riderLines(set string, m *wait.TripModel, x0, x []int8, ws [][]float32, ests []string) {
+	a, b := m.SumRiders(x0, ws), m.SumRiders(x, ws)
+	for e, p := range a {
+		q := b[e]
+		w0, w1 := p.Wait/p.Reached/60, q.Wait/q.Reached/60
+		fmt.Printf("RIDERS\t%s\t%s\tdays %d\tn %.0f\twait %.4f\t%.4f\t%+.4f\tmissed %.3f\t%.3f\tstranded %.1f\t%.1f\n", set, ests[e], len(m.Days), p.N,
+			w0, w1, w1-w0, 100*p.Missed/p.MissKnown, 100*q.Missed/q.MissKnown, p.Stranded, q.Stranded)
+	}
+}
+
+type kindSet struct {
+	name string
+	m    *wait.TripModel
+	ws   [][]float32
+}
+
+// writeKinds writes the totals of every kind of connection with an estimated rider, per day.
+// place is the hub the stop belongs to, or the stop.
+func writeKinds(path string, c *wait.Calc, sets []kindSet, x0, x []int8) {
+	f, err := os.Create(path)
+	check(err)
+	z, _ := gzip.NewWriterLevel(f, gzip.BestSpeed)
+	w := bufio.NewWriter(z)
+	fmt.Fprintln(w, "set\tdate\tplace\tstop\tfrom_route\tfrom_direction\tto_route\tto_direction\tperiod\tn\treached0\twait0\tmissed0\tmissknown0\tstranded0\treached1\twait1\tmissed1\tmissknown1\tstranded1")
+	g := c.HubGroups()
+	for _, s := range sets {
+		of := func(t *wait.TConn) int32 {
+			for _, e := range s.ws {
+				if e[t.Kind] != 0 {
+					return t.Kind
+				}
+			}
+			return -1
+		}
+		a, b := s.m.SumBy(x0, of), s.m.SumBy(x, of)
+		for i, k := range s.m.Kinds {
+			if a[int32(i)] == nil {
+				continue
+			}
+			place := k.Stop
+			if int(k.Stop) < len(g) && g[k.Stop] >= 0 {
+				place = g[k.Stop]
+			}
+			name := kindName(c, k)
+			for d, p := range a[int32(i)] {
+				if p.N == 0 {
+					continue
+				}
+				q := b[int32(i)][d]
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", s.name, s.m.Days[d], c.StopNs.Name(place), name, p.N,
+					p.Reached, p.SumWait, p.Missed, p.MissKnown, p.Stranded, q.Reached, q.SumWait, q.Missed, q.MissKnown, q.Stranded)
+			}
+		}
+	}
+	check(w.Flush())
+	check(z.Close())
+	check(f.Close())
 }

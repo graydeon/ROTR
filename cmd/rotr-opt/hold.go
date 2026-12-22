@@ -33,8 +33,8 @@ func hold(args []string) {
 	firstStop := fs.Bool("first-stop", false, "only a trip's first stop may hold (nobody is on board there)")
 	holdsOut := fs.String("holds", "", "write every hold (date, trip, route, direction, stop, position, seconds held there, seconds carried in, the trip's last scheduled and actual arrival), one file per H: this prefix + H")
 	loadsPath := fs.String("loads", "", "ESTIMATED riders on board per trip and stop (bench/riders.py); with it the cost of every hold is reported in rider-minutes")
-	connRidersPath := fs.String("conn-riders", "", "ESTIMATED riders per connection (bench/connriders.py): stop, from route, from direction, to route, to direction, then one or more estimates; with it wait changes are reported in rider-minutes")
-	connKeys := fs.String("conn-keys", "", "write every kind of connection (stop, from route, from direction, to route, to direction, stop of the promised departure) with how many there were, and run nothing else")
+	connRidersPath := fs.String("conn-riders", "", "ESTIMATED riders per connection (bench/connriders.py): stop, from route, from direction, to route, to direction, period, then one or more estimates; with it wait changes are reported in rider-minutes")
+	connKeys := fs.String("conn-keys", "", "write every kind of connection (stop, from route, from direction, to route, to direction, period of the feeder's scheduled arrival, stop of the promised departure) with how many there were, and run nothing else")
 	transferIn := fs.Float64("transfer-in", 0, "with -loads: share of boardings that are transfers from another vehicle; their extra wait is already in the connections, so later boarders count less by this share")
 	fs.BoolVar(&wait.UsePositions, "positions", false, "count positioned lines (from vehicle positions) as observed; reports then say MIXED")
 	fs.Parse(args)
@@ -70,11 +70,11 @@ func hold(args []string) {
 		connR, nEst = readConnRiders(*connRidersPath)
 	}
 	keyCount := map[string]int64{}
-	// key5: the feeder's stop, route and direction, the departing route and direction
-	key5 := func(d *wait.DayData, cn *wait.Conn) string {
+	// kindKey: the feeder's stop, route and direction, the departing route and direction, the period of the feeder's arrival
+	kindKey := func(d *wait.DayData, cn *wait.Conn) string {
 		f := d.Lines[cn.Feeder]
 		tr, td := cn.ToRD()
-		return fmt.Sprintf("%s\t%s\t%d\t%s\t%d", c.StopNs.Name(f.Stop), c.Routes.Name(f.Route), f.Dir, c.Routes.Name(tr), td)
+		return fmt.Sprintf("%s\t%s\t%d\t%s\t%d\t%d", c.StopNs.Name(f.Stop), c.Routes.Name(f.Route), f.Dir, c.Routes.Name(tr), td, wait.Period(or(f.SA, f.SD)))
 	}
 	var preds map[string]map[string][]predAt
 	if *predPath != "" {
@@ -180,7 +180,7 @@ func hold(args []string) {
 			}
 			if *connKeys != "" {
 				if prom := d.Promised(cn); prom >= 0 {
-					keyCount[key5(d, cn)+"\t"+c.StopNs.Name(d.Lines[prom].Stop)]++
+					keyCount[kindKey(d, cn)+"\t"+c.StopNs.Name(d.Lines[prom].Stop)]++
 				}
 				continue
 			}
@@ -210,7 +210,7 @@ func hold(args []string) {
 			}
 			var rid []float64
 			if connR != nil {
-				rid = connR[key5(d, cn)]
+				rid = connR[kindKey(d, cn)]
 			}
 			ks = append(ks, kept{int32(i), p, o, o.Missed(actDep(d, o.Prom, nil)), actDep(d, o.Prom, nil) != wait.None, grp, key, in, rid})
 		}
@@ -380,7 +380,7 @@ func hold(args []string) {
 		f, err := os.Create(*connKeys)
 		check(err)
 		w := bufio.NewWriter(f)
-		fmt.Fprintf(w, "stop\tfrom_route\tfrom_direction\tto_route\tto_direction\tto_stop\tconnections\tdays=%d\n", len(dates))
+		fmt.Fprintf(w, "stop\tfrom_route\tfrom_direction\tto_route\tto_direction\tperiod\tto_stop\tconnections\tdays=%d\n", len(dates))
 		for k, n := range keyCount {
 			fmt.Fprintf(w, "%s\t%d\n", k, n)
 		}
@@ -667,25 +667,47 @@ func readLoads(path string) map[string][]loadAt {
 	return out
 }
 
-// readConnRiders reads stop, from route, from direction, to route, to direction, then one or more
-// rider estimates per connection, after a header. It returns how many estimates a line has.
+// readConnRiders is readRiders with the number of estimates instead of their names.
 func readConnRiders(path string) (map[string][]float64, int) {
+	out, cols := readRiders(path)
+	return out, len(cols)
+}
+
+// readRiders reads estimated riders per connection (bench/connriders.py): per kind of connection
+// and period, one value per estimate; and the estimates' names. A file with no period column
+// (before the ninth build) gives every period the same.
+func readRiders(path string) (map[string][]float64, []string) {
 	out := map[string][]float64{}
-	n := 0
+	var cols []string
+	nk := 0
 	eachLine(path, func(x []string) {
-		if len(x) < 6 || x[0] == "stop" {
+		if cols == nil {
+			nk = 5
+			if len(x) > 5 && x[5] == "period" {
+				nk = 6
+			}
+			if x[0] != "stop" || len(x) <= nk {
+				check(fmt.Errorf("%s: no header with estimates", path))
+			}
+			cols = append([]string{}, x[nk:]...)
 			return
 		}
-		v := make([]float64, len(x)-5)
+		v := make([]float64, len(x)-nk)
 		for i := range v {
 			var err error
-			v[i], err = strconv.ParseFloat(x[5+i], 64)
+			v[i], err = strconv.ParseFloat(x[nk+i], 64)
 			check(err)
 		}
-		n = len(v)
-		out[strings.Join(x[:5], "\t")] = v
+		k := strings.Join(x[:nk], "\t")
+		if nk == 6 {
+			out[k] = v
+			return
+		}
+		for p := 0; p < 5; p++ {
+			out[fmt.Sprintf("%s\t%d", k, p)] = v
+		}
 	})
-	return out, n
+	return out, cols
 }
 
 // eachLine calls fn with the tab-separated fields of every line of a text file, gzipped or not.

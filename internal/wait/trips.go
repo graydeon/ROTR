@@ -32,8 +32,17 @@ type TConn struct {
 	F         int32 // feeder trip variable, -1 if fixed
 	S, A      []tcand
 	SEnd      bool  // the scheduled window reaches the last departure of the day
+	AEnd      bool  // the same for the actual window
 	SchedOnly bool  // scheduled side only: for the last-connection rule and scheduled waits
 	Stop      int32 // the feeder's stop
+	Kind      int32 // index into TripModel.Kinds
+}
+
+// Kind is what a rider weight is given for: the feeder's stop, route and direction, the departing
+// route and direction, and the period (Period) of the feeder's scheduled arrival.
+type Kind struct {
+	Stop, From, To         int32
+	FromDir, ToDir, Period int8
 }
 
 // TripVars are the movable trips.
@@ -50,15 +59,20 @@ type TripModel struct {
 	V        *TripVars
 	Days     []string
 	Conns    []TConn
-	MaxMove  int32 // minutes
-	Limit    int32 // scheduled waits capped here, s
-	Buffer   int32 // buffered objective: waits below this count as this, s (0: plain objective)
-	Penalty  int32 // buffered objective: seconds per missed connection
+	Kinds    []Kind // every kind of connection seen
+	kindOf   map[Kind]int32
+	W        []float32 // per kind: the objective counts each connection this many times; nil: once
+	Lean     bool      // Add leaves out connections without actual times that no move can cost their last departure
+	MaxMove  int32     // minutes
+	Limit    int32     // scheduled waits capped here, s
+	Buffer   int32     // buffered objective: waits below this count as this, s (0: plain objective)
+	Penalty  int32     // buffered objective: seconds per missed connection
 	byVar    [][]int32
 	cost     []int64
 	strand   []bool
 	noNext   []bool
 	known    int64 // connections with actual times
+	LongWait int32 // an actual wait longer than this counts as stranded, s; 0: never
 	MaxHead  int32 // minutes the gap between neighbouring trips may change
 	Majority float64
 	// Move, if set, gives the variables that must move with v set to val and their values (v
@@ -210,6 +224,17 @@ func (m *TripModel) Add(c *Calc, d *DayData, varOf func(line int32) int32, sc Tr
 		t := TConn{Day: di, F: varOf(cn.Feeder), SchedOnly: !o.Known, Stop: f.Stop}
 		sa := or(f.SA, f.SD)
 		aa := or(f.AA, f.AD)
+		k := Kind{Stop: f.Stop, From: f.Route, To: cn.To.route, FromDir: f.Dir, ToDir: cn.To.dir, Period: int8(Period(sa))}
+		ki, ok := m.kindOf[k]
+		if !ok {
+			if m.kindOf == nil {
+				m.kindOf = map[Kind]int32{}
+			}
+			ki = int32(len(m.Kinds))
+			m.kindOf[k] = ki
+			m.Kinds = append(m.Kinds, k)
+		}
+		t.Kind = ki
 		t.S, t.SEnd = window(d.Sched, cn, sa, S, func(line, walk int32) (int32, int32) {
 			l := d.Lines[line]
 			if l.Q == Missing || !o.Known {
@@ -221,8 +246,11 @@ func (m *TripModel) Add(c *Calc, d *DayData, varOf func(line int32) int32, sc Tr
 			}
 			return varOf(line), at - (aa + walk)
 		})
+		if m.Lean && t.SchedOnly && !t.SEnd {
+			continue
+		}
 		if o.Known {
-			t.A, _ = window(d.Act, cn, aa, S, func(line, walk int32) (int32, int32) { return varOf(line), NoTime })
+			t.A, t.AEnd = window(d.Act, cn, aa, S, func(line, walk int32) (int32, int32) { return varOf(line), NoTime })
 			m.known++
 		}
 		m.Conns = append(m.Conns, t)
@@ -272,7 +300,7 @@ func window(lists map[rds][]dep, cn *Conn, base, S int32, info func(line, walk i
 			out = append(out, tcand{v: v, rel: rel, walk: ln.walk, arel: arel})
 		}
 	}
-	return out, end
+	return append(make([]tcand, 0, len(out)), out...), end
 }
 
 func sh(x []int8, v int32) int32 {
@@ -315,6 +343,9 @@ func (m *TripModel) eval(t *TConn, x []int8) tout {
 			bestAbs, o.wait = r+c.walk, r
 		}
 	}
+	if m.LongWait > 0 && o.wait > m.LongWait {
+		o.wait = -1
+	}
 	if prom >= 0 && t.S[prom].arel != NoTime {
 		o.missKnown = true
 		o.missed = t.S[prom].arel+sh(x, t.S[prom].v)-xf < 0
@@ -341,7 +372,24 @@ func (m *TripModel) costOf(o tout, sched bool) int64 {
 	return int64(w)
 }
 
-// Index builds the variable-to-connection lists and the costs at x.
+// matters reports whether any move can change what the search looks at in a connection: its cost,
+// or whether it is stranded or loses its last departure (only where a window reaches the day's end).
+func (m *TripModel) matters(t *TConn) bool {
+	if t.SEnd || !t.SchedOnly && t.AEnd {
+		return true
+	}
+	if m.LongWait > 0 && !t.SchedOnly {
+		for _, c := range t.A {
+			if c.rel > m.LongWait-2*m.MaxMove*60 {
+				return true
+			}
+		}
+	}
+	return !t.SchedOnly && (m.Group != nil || m.W == nil || m.W[t.Kind] != 0)
+}
+
+// Index builds the variable-to-connection lists and the costs at x. Connections no move can
+// matter to are left out of the lists.
 func (m *TripModel) Index(x []int8) {
 	m.byVar = make([][]int32, len(m.V.Keys))
 	m.cost = make([]int64, len(m.Conns))
@@ -350,6 +398,9 @@ func (m *TripModel) Index(x []int8) {
 	var seen []int32
 	for i := range m.Conns {
 		t := &m.Conns[i]
+		if !m.matters(t) {
+			continue
+		}
 		seen = seen[:0]
 		note := func(v int32) {
 			if v < 0 {
@@ -481,6 +532,94 @@ func (m *TripModel) Descent(x []int8, sweeps int, order []int32) int {
 	return accepted
 }
 
+// Tried is one move judged on its own from x: what it would do and which rules it breaks.
+type Tried struct {
+	V              int32
+	Val            int8
+	Vars           int     // variables it moves, itself included
+	Allowed        bool    // by the vehicle limits; the rest is empty if not
+	Change         float64 // of the objective, seconds times weight
+	Better         int     // tune days with a lower objective
+	Strand, NoNext int     // connections newly stranded, and newly without a last departure, net
+	StrandRiders   float64 // the first in riders (weights)
+}
+
+// Single tries every value of every variable alone from x (Index(x) first).
+func (m *TripModel) Single(x []int8) []Tried {
+	var out []Tried
+	for v := range x {
+		if len(m.byVar[v]) == 0 {
+			continue
+		}
+		for val := -m.MaxMove; val <= m.MaxMove; val++ {
+			if int8(val) != x[v] {
+				out = append(out, Tried{V: int32(v), Val: int8(val)})
+			}
+		}
+	}
+	var wg sync.WaitGroup
+	next := make(chan int)
+	var mu sync.Mutex // Move is not safe to call from several goroutines
+	for w := 0; w < runtime.GOMAXPROCS(0); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			y, t := append([]int8(nil), x...), m.newTrial()
+			for i := range next {
+				r := &out[i]
+				mv := move{[]int32{r.V}, []int8{r.Val}}
+				if m.Move != nil {
+					mu.Lock()
+					vs, xs, ok := m.Move(x, r.V, r.Val)
+					mu.Unlock()
+					if !ok {
+						continue
+					}
+					mv = move{vs, xs}
+				}
+				r.Allowed, r.Vars = true, len(mv.vars)
+				for k, w := range mv.vars {
+					y[w] = mv.vals[k]
+				}
+				clear(t.day)
+				m.conns(mv, t, func(ci int32) {
+					c := &m.Conns[ci]
+					o := m.eval(c, y)
+					w := 1.0
+					if m.W != nil {
+						w = float64(m.W[c.Kind])
+					}
+					if s := !c.SchedOnly && o.wait < 0; s != m.strand[ci] {
+						d := map[bool]int{true: 1, false: -1}[s]
+						r.Strand += d
+						r.StrandRiders += w * float64(d)
+					}
+					if o.noNext != m.noNext[ci] {
+						r.NoNext += map[bool]int{true: 1, false: -1}[o.noNext]
+					}
+					dd := w * float64(m.costOf(o, c.SchedOnly)-m.cost[ci])
+					t.day[c.Day] += dd
+					r.Change += dd
+				})
+				for _, d := range t.day {
+					if d < 0 {
+						r.Better++
+					}
+				}
+				for _, w := range mv.vars {
+					y[w] = x[w]
+				}
+			}
+		}()
+	}
+	for i := range out {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	return out
+}
+
 // move sets variables to values together.
 type move struct {
 	vars []int32
@@ -562,6 +701,9 @@ func (m *TripModel) try(x []int8, mv move, need int, t *trial) (float64, bool) {
 			return
 		}
 		w := 1.0
+		if m.W != nil {
+			w = float64(m.W[c.Kind])
+		}
 		if m.Group != nil {
 			g := m.Group[ci]
 			if g >= 0 {
@@ -571,16 +713,17 @@ func (m *TripModel) try(x []int8, mv move, need int, t *trial) (float64, bool) {
 				t.gd[g] += dd
 			}
 			if m.Weight != nil {
-				w = 0
-				if g >= 0 {
-					w = m.Weight[g]
+				if g < 0 {
+					w = 0
+				} else {
+					w *= m.Weight[g]
 				}
 			}
 		}
 		t.day[c.Day] += w * float64(dd)
 		tot += w * float64(dd)
 	})
-	if !ok || tot >= 0 || strand > 0 || noNext > 0 {
+	if !ok || tot > -1e-6 || strand > 0 || noNext > 0 {
 		return 0, false
 	}
 	for _, g := range t.touched {
@@ -643,6 +786,46 @@ func (m *TripModel) SumBy(x []int8, group func(t *TConn) int32) map[int32][]Trip
 	return out
 }
 
+// Riders are sums over connections with actual times, each counted by its weight.
+type Riders struct{ N, Reached, Wait, Missed, MissKnown, Stranded float64 }
+
+// SumRiders gives the rider totals under x for each set of weights (per kind).
+func (m *TripModel) SumRiders(x []int8, ws [][]float32) []Riders {
+	out := make([]Riders, len(ws))
+	for i := range m.Conns {
+		t := &m.Conns[i]
+		if t.SchedOnly {
+			continue
+		}
+		var o tout
+		done := false
+		for e, w := range ws {
+			r := float64(w[t.Kind])
+			if r == 0 {
+				continue
+			}
+			if !done {
+				o, done = m.eval(t, x), true
+			}
+			s := &out[e]
+			s.N += r
+			if o.wait < 0 {
+				s.Stranded += r
+			} else {
+				s.Reached += r
+				s.Wait += r * float64(o.wait)
+			}
+			if o.missKnown || o.wait < 0 {
+				s.MissKnown += r
+				if o.missed {
+					s.Missed += r
+				}
+			}
+		}
+	}
+	return out
+}
+
 func (t *TConn) add(m *TripModel, s *TripDay, x []int8) {
 	o := m.eval(t, x)
 	s.SchedN++
@@ -700,6 +883,9 @@ func (m *TripModel) CheckTrips(c *Calc, d *DayData, varOf func(int32) int32, sc 
 			continue
 		}
 		checked++
+		if m.LongWait > 0 && o.Actual > m.LongWait {
+			o.Actual = -1
+		}
 		if o.Actual != mo.wait || o.NoNext != mo.noNext || !o.NoNext && min(o.Sched, m.Limit) != mo.sched {
 			differ++
 			if example == "" {
