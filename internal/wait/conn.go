@@ -181,6 +181,7 @@ type Outcome struct {
 	Known         bool  // measured: feeder and vehicle caught measured, no departure that might come first missing
 	Prom          int32 // line of the promised departure, -1 if none
 	Ready         int32 // actual ready time at the stop of the vehicle caught (or of the promised one if stranded)
+	Walk          int32 // walk and margin to the vehicle caught (or to the promised one if stranded), s
 }
 
 // ActualWait measures a connection on departure lists from Shifted, with the feeder moved by
@@ -209,7 +210,7 @@ func (d *DayData) ActualWait(cn *Conn, sched, act map[rds][]dep, fs, fa, limit, 
 		return o
 	}
 	aa += fa
-	o.Ready = aa + pw
+	o.Ready, o.Walk = aa+pw, pw
 	var cb dep
 	ci, cReady := -1, int32(0)
 	for _, ln := range cn.Links {
@@ -217,6 +218,7 @@ func (d *DayData) ActualWait(cn *Conn, sched, act map[rds][]dep, fs, fa, limit, 
 		ready := aa + ln.walk
 		if i := first(dd, ready); i >= 0 && (ci < 0 || dd[i].t < cb.t) {
 			cb, ci, cReady = dd[i], i, ready
+			o.Walk = ln.walk
 		}
 	}
 	if ci >= 0 && !Observed(d.Lines[cb.line].Q) {

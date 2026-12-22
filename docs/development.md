@@ -7,7 +7,7 @@ python -m unittest discover tests
 go test ./...
 ```
 
-The Go tests also check the hub rule on a hand-made timetable; that the single-trip model agrees with the calculator under random trip moves, and that rider weights and long waits count as they do by hand, on the Orient Heights hour; vehicle handoffs and how far routes may move, on a hand-made timetable; that the optimizer's route-pair tables give the same score as the retimed departure lists, on the Orient Heights hour; and that a move pushes linked routes by the least they must.
+The Go tests also check the hub rule on a hand-made timetable; that the single-trip model agrees with the calculator under random trip moves, and that rider weights and long waits count as they do by hand, on the Orient Heights hour; vehicle handoffs and how far routes may move, on a hand-made timetable; that the optimizer's route-pair tables give the same score as the retimed departure lists, on the Orient Heights hour; and that a move pushes linked routes by the least they must. They also check the wait split on two made-up routes, every 12 and every 30 minutes, where every part is known on paper, and that the joint search finds the best of all offsets tried one by one there.
 
 Runs on one real day of one route (Silver Line SL3, 2026-11-12) and checks that times keep increasing past midnight, that every matched line has the scheduled time Boston recorded for that trip and stop, that an unobserved trip still appears, and that a made-up trip is flagged rather than matched.
 

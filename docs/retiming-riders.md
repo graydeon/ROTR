@@ -102,7 +102,7 @@ With times from vehicle positions added (MIXED, a larger set, not comparable to 
 
 ## Not tested
 
-Offsets by time of day for routes, single trips within vehicle blocks, two routes moved together except where vehicles tie them, a search without the stranding and last-connection rules, moves of more than 3 minutes for single trips, other seasons, other cities. A better count of who transfers where could change which pairs matter.
+Valid timetables with offsets by time of day for routes (measured later as a ceiling with no vehicle limits: [where the wait goes](where-the-wait-goes.md#how-much-of-the-timing-part-can-be-had-together)), single trips within vehicle blocks, two routes moved together except where vehicles tie them, a search without the stranding and last-connection rules, moves of more than 3 minutes for single trips, other seasons, other cities. A better count of who transfers where could change which pairs matter.
 
 ```
 rotr-opt hold ... -conn-keys KEYS.tsv LOG.tsv.gz

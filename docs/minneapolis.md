@@ -48,4 +48,6 @@ The timetable marks no stations (its 30 parent stations each serve one route), s
 
 **By riders:** [retiming by riders](retiming-riders.md). Weighting connections by estimated riders does not reach the rider bar: 0.001 min per transferring rider for a valid timetable, 0.056 for the ceiling.
 
+**Where the wait goes:** [the split](where-the-wait-goes.md) into walk, headway, timing and delay, and what all timing changes together could save at most.
+
 **Per hub:** [Minneapolis, per hub](hubs-minneapolis.md). Single-trip moves spread a small gain over most hubs; one offset per route trades between hubs, saving a minute or more at 9 and losing a quarter of a minute or more at 33.
