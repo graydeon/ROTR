@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"flag"
 	"fmt"
+	"io"
 	"math"
 	"math/rand"
 	"os"
@@ -282,14 +283,13 @@ func trips(args []string) {
 	}
 	mt.Index(x)
 	if *singles != "" {
-		f, err := os.Create(*singles)
-		check(err)
-		nd := float64(len(mt.Days))
-		fmt.Fprintln(f, "key\tminutes\tvehicles_allow\tmoves_with_it\tobjective_change_min_day\ttune_days_better\tstranded_net\tstranded_net_weighted\tlast_departures_lost_net")
-		for _, r := range mt.Single(x) {
-			fmt.Fprintf(f, "%s\t%d\t%v\t%d\t%.2f\t%d\t%d\t%.3f\t%d\n", tv.Keys[r.V], r.Val, r.Allowed, r.Vars, r.Change/60/nd, r.Better, r.Strand, r.StrandRiders, r.NoNext)
-		}
-		check(f.Close())
+		writeFile(*singles, func(w io.Writer) {
+			nd := float64(len(mt.Days))
+			fmt.Fprintln(w, "key\tminutes\tvehicles_allow\tmoves_with_it\tobjective_change_min_day\ttune_days_better\tstranded_net\tstranded_net_weighted\tlast_departures_lost_net")
+			for _, r := range mt.Single(x) {
+				fmt.Fprintf(w, "%s\t%d\t%v\t%d\t%.2f\t%d\t%d\t%.3f\t%d\n", tv.Keys[r.V], r.Val, r.Allowed, r.Vars, r.Change/60/nd, r.Better, r.Strand, r.StrandRiders, r.NoNext)
+			}
+		})
 		return
 	}
 	if *control != "random" && !loaded {
@@ -402,14 +402,13 @@ func trips(args []string) {
 		writeHubs(*byHubTune, c, mt, x0, x)
 	}
 	if *out != "" {
-		f, err := os.Create(*out)
-		check(err)
-		for v, k := range tv.Keys {
-			if x[v] != 0 {
-				fmt.Fprintf(f, "%s\t%d\n", k, x[v])
+		writeFile(*out, func(w io.Writer) {
+			for v, k := range tv.Keys {
+				if x[v] != 0 {
+					fmt.Fprintf(w, "%s\t%d\n", k, x[v])
+				}
 			}
-		}
-		check(f.Close())
+		})
 	}
 }
 
@@ -468,7 +467,7 @@ func summary(name string, m *wait.TripModel, x0, x []int8) {
 	fmt.Println()
 	sort.Float64s(per)
 	fmt.Printf("  days better %d of %d; spread min %+.4f median %+.4f max %+.4f\n", better, len(per), per[0], per[len(per)/2], per[len(per)-1])
-	fmt.Printf("  SUMMARY\t%s\tn %d\tactual %.4f\t%.4f\t%+.4f\tmissed %.3f\t%.3f\tstranded %d\t%d\tdays better %d/%d\tmin %+.4f\tmed %+.4f\tmax %+.4f\n\n",
+	resultLine("  SUMMARY\t%s\tn %d\tactual %.4f\t%.4f\t%+.4f\tmissed %.3f\t%.3f\tstranded %d\t%d\tdays better %d/%d\tmin %+.4f\tmed %+.4f\tmax %+.4f\n\n",
 		strings.Fields(name)[0], ta.N, avg(ta.SumWait, ta.Reached), avg(tb.SumWait, tb.Reached), avg(tb.SumWait, tb.Reached)-avg(ta.SumWait, ta.Reached),
 		100*float64(ta.Missed)/float64(max(1, ta.MissKnown)), 100*float64(tb.Missed)/float64(max(1, tb.MissKnown)), ta.Stranded, tb.Stranded, better, len(per), per[0], per[len(per)/2], per[len(per)-1])
 }

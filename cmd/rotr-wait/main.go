@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"flag"
 	"fmt"
 	"os"
@@ -48,10 +49,12 @@ func main() {
 		}
 	}
 	check(wait.Run(c, flag.Args()))
-	c.Report(os.Stdout, *minStation)
+	w := bufio.NewWriter(os.Stdout)
+	c.Report(w, *minStation)
 	for _, x := range c.Shifts {
-		x.Report(os.Stdout, c)
+		x.Report(w, c)
 	}
+	check(w.Flush())
 }
 
 func check(err error) {

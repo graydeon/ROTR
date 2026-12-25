@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strconv"
@@ -30,14 +31,13 @@ func blocks(args []string) {
 	b.Station = *station
 	fmt.Println(b)
 	if *dump != "" {
-		f, err := os.Create(*dump)
-		check(err)
-		fmt.Fprintln(f, "block\tfrom_trip\tfrom_route\tto_trip\tto_route\tend\tstart\tgap\tfrom_stop\tto_stop")
-		for _, h := range b.Handoffs {
-			a, c := b.Trips[h.A], b.Trips[h.B]
-			fmt.Fprintf(f, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%s\t%s\n", a.Block, a.ID, a.Route, c.ID, c.Route, a.End, c.Start, h.Gap, a.Last, c.First)
-		}
-		check(f.Close())
+		writeFile(*dump, func(w io.Writer) {
+			fmt.Fprintln(w, "block\tfrom_trip\tfrom_route\tto_trip\tto_route\tend\tstart\tgap\tfrom_stop\tto_stop")
+			for _, h := range b.Handoffs {
+				a, c := b.Trips[h.A], b.Trips[h.B]
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%s\t%s\n", a.Block, a.ID, a.Route, c.ID, c.Route, a.End, c.Start, h.Gap, a.Last, c.First)
+			}
+		})
 	}
 	const max = 60
 	for _, s := range strings.Split(*lays, ",") {

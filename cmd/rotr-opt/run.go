@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"math/rand"
 	"os"
 	"sort"
@@ -135,10 +136,7 @@ func run(args []string) {
 		fmt.Printf("SUB-NETWORK: %d routes free, every other route held at zero\n", len(keep))
 	}
 	if *export != "" {
-		f, err := os.Create(*export)
-		check(err)
-		p.Export(f)
-		check(f.Close())
+		writeFile(*export, p.Export)
 	}
 
 	if *load != "" {
@@ -239,13 +237,12 @@ func finish(c *wait.Calc, p *wait.Problem, b *wait.Blocks, days map[string]*wait
 	}, lim, lookback)
 
 	if outOff != "" {
-		f, err := os.Create(outOff)
-		check(err)
-		fmt.Fprintln(f, "route\toffset_min")
-		for i, v := range x {
-			fmt.Fprintf(f, "%s\t%d\n", p.Names[i], v)
-		}
-		check(f.Close())
+		writeFile(outOff, func(w io.Writer) {
+			fmt.Fprintln(w, "route\toffset_min")
+			for i, v := range x {
+				fmt.Fprintf(w, "%s\t%d\n", p.Names[i], v)
+			}
+		})
 	}
 	if outZip != "" && !p.Periods {
 		only := map[string]bool{}

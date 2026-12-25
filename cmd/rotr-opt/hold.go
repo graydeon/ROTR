@@ -142,13 +142,12 @@ func hold(args []string) {
 	}
 	out := make([][]res, len(H)) // per H, per day
 	holdW := make([]*bufio.Writer, len(H))
+	holdF := make([]*os.File, len(H))
 	if *holdsOut != "" {
 		for hi, h := range H {
 			f, err := os.Create(fmt.Sprintf("%s%d", *holdsOut, h))
 			check(err)
-			defer f.Close()
-			holdW[hi] = bufio.NewWriter(f)
-			defer holdW[hi].Flush()
+			holdF[hi], holdW[hi] = f, bufio.NewWriter(f)
 			fmt.Fprintln(holdW[hi], "date\ttrip\troute\tdirection\tstop\tposition\theld_s\tcarried_in_s\ttrip_last_sched_arrive\ttrip_last_actual_arrive")
 		}
 	}
@@ -376,6 +375,12 @@ func hold(args []string) {
 			out[hi] = append(out[hi], r)
 		}
 	}))
+	for hi, f := range holdF {
+		if f != nil {
+			check(holdW[hi].Flush())
+			check(f.Close())
+		}
+	}
 	for _, d := range dates {
 		delete(want, d)
 	}
@@ -483,7 +488,7 @@ func hold(args []string) {
 				e+1, saved[e]/60/nd, added[e]/60/nd, strandB[e]/nd, strandA[e]/nd, 100*float64(changedEst)/float64(max(1, changedEst+changedNoEst)))
 			fmt.Printf("  RIDERWAIT\t%d\t%.1f\t%.1f\t%.2f\t%.2f\t%.4f\n", e+1, saved[e]/60/nd, added[e]/60/nd, strandB[e]/nd, strandA[e]/nd, float64(changedEst)/float64(max(1, changedEst+changedNoEst)))
 		}
-		fmt.Printf("  SUMMARY\tH %d\tprotected n %d\t%.4f\t%.4f\t%+.4f\tmissed %.3f\t%.3f\tstranded %d\t%d\tall %+.4f\tmissed %.3f\t%.3f\tstranded %d\t%d\tholds/day %.0f\ttrips/day %.0f\tveh-min/day %.0f\tover60 %.1f%%\tdays better %d/%d\tscope n %d\t%+.4f\tmissed %.3f\t%.3f\tstranded %d\t%d\tother %+.4f\n\n",
+		resultLine("  SUMMARY\tH %d\tprotected n %d\t%.4f\t%.4f\t%+.4f\tmissed %.3f\t%.3f\tstranded %d\t%d\tall %+.4f\tmissed %.3f\t%.3f\tstranded %d\t%d\tholds/day %.0f\ttrips/day %.0f\tveh-min/day %.0f\tover60 %.1f%%\tdays better %d/%d\tscope n %d\t%+.4f\tmissed %.3f\t%.3f\tstranded %d\t%d\tother %+.4f\n\n",
 			h, sc[0].N, avg(sc[0].SumWait, sc[0].Reached), avg(sc[1].SumWait, sc[1].Reached), avg(sc[1].SumWait, sc[1].Reached)-avg(sc[0].SumWait, sc[0].Reached),
 			100*float64(sc[0].Missed)/float64(max(1, sc[0].MissKnown)), 100*float64(sc[1].Missed)/float64(max(1, sc[1].MissKnown)), sc[0].Stranded, sc[1].Stranded,
 			avg(al[1].SumWait, al[1].Reached)-avg(al[0].SumWait, al[0].Reached),

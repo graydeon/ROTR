@@ -87,13 +87,13 @@ func report(c *wait.Calc, days map[string]*wait.DayData, tune, test []string, of
 		}
 		print(c, t, set.name, set.days, lim)
 		fmt.Printf("  actual change by day, min per measured connection reached (recorded delay / adjusted): %s\n\n", strings.Join(per, "; "))
-		fmt.Printf("  SUMMARY\t%s\tmeasured %d of %d (%.1f%%)\tactual %.4f\t%.4f\tmissed %.3f\t%.3f\tstranded %d\t%d\tp90 %.2f\t%.2f\tadjusted %.4f\t%.3f\n\n",
+		resultLine("  SUMMARY\t%s\tmeasured %d of %d (%.1f%%)\tactual %.4f\t%.4f\tmissed %.3f\t%.3f\tstranded %d\t%d\tp90 %.2f\t%.2f\tadjusted %.4f\t%.3f\n\n",
 			set.name[:4], t.kn, t.eligible, 100*float64(t.kn)/float64(t.eligible),
 			float64(t.act[0])/float64(t.kn-t.stranded[0])/60, float64(t.act[1])/float64(t.kn-t.stranded[1])/60,
 			100*float64(t.miss[0])/float64(t.kn), 100*float64(t.miss[1])/float64(t.kn), t.stranded[0], t.stranded[1],
 			p90(t.histA[0]), p90(t.histA[1]), float64(t.adj)/float64(t.kn-t.strandedAdj)/60, 100*float64(t.missAdj)/float64(t.kn))
 		if t.wn != t.n*1000 {
-			fmt.Printf("  WSUMMARY\t%s\tmeasured weight %.1f%%\tactual %.4f\t%.4f\tmissed %.3f\t%.3f\tsched %.4f\t%.4f\n\n", set.name[:4], 100*float64(t.wkn)/float64(t.wn),
+			resultLine("  WSUMMARY\t%s\tmeasured weight %.1f%%\tactual %.4f\t%.4f\tmissed %.3f\t%.3f\tsched %.4f\t%.4f\n\n", set.name[:4], 100*float64(t.wkn)/float64(t.wn),
 				float64(t.wact[0])/float64(t.wreach[0])/60, float64(t.wact[1])/float64(t.wreach[1])/60, 100*float64(t.wmiss[0])/float64(t.wkn), 100*float64(t.wmiss[1])/float64(t.wkn),
 				float64(t.wsched[0])/float64(t.wn)/60, float64(t.wsched[1])/float64(t.wn)/60)
 		}
