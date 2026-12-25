@@ -20,6 +20,7 @@ import unittest
 import zoneinfo
 
 try:
+    import pyarrow as pa
     import pyarrow.parquet as pq
     from rotr import feed
 except ImportError:
@@ -162,6 +163,22 @@ class FeedDay(unittest.TestCase):
         self.assertEqual(pick("20261119"), "2026-11-08")  # a later revision is not used before it existed
         self.assertEqual(pick("20261121"), "2026-11-20")
         self.assertIsNone(feed.timetable_version(sched, "u", "20261030"))
+
+    def test_joined_timetables_keep_row_order(self):
+        """Joined in source order, first copy of a repeated row kept: the same files on every run."""
+        cache = os.path.join(self.tmp, "join")
+        a = [f"s{i * 7919 % 400000}" for i in range(400000)]
+        b = a[:1000] + [f"t{i * 7919 % 400000}" for i in range(400000)]
+        versions = []
+        for digest, ids in (("v1:aaaaaaaaaaaa", a), ("v1:bbbbbbbbbbbb", b)):
+            d = os.path.join(cache, "schedules", digest.replace(":", "-"))
+            os.makedirs(d)
+            for name in feed.GTFS_FILES:
+                open(os.path.join(d, name + ".parquet.404"), "w").close()
+            pq.write_table(pa.table({"stop_id": ids}), os.path.join(d, "stops.parquet"))
+            versions.append(dict(_feed_digest=digest, base64url="x"))
+        with open(os.path.join(feed.gtfs_folder(versions, cache), "stops.txt")) as f:
+            self.assertTrue([r["stop_id"] for r in csv.DictReader(f)] == a + b[1000:])
 
     def test_never_due(self):
         n = collections.Counter()

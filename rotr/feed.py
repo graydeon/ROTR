@@ -108,8 +108,8 @@ def origin(date, tz):
 def utc_days(date, tz):
     """UTC dates whose files can hold the trips of a service day: from local midnight to 30 hours later."""
     o = origin(date, tz)
-    first = datetime.datetime.fromtimestamp(o, datetime.UTC).date()
-    last = datetime.datetime.fromtimestamp(o + 30 * 3600, datetime.UTC).date()
+    first = datetime.datetime.fromtimestamp(o, datetime.timezone.utc).date()
+    last = datetime.datetime.fromtimestamp(o + 30 * 3600, datetime.timezone.utc).date()
     return [(first + datetime.timedelta(k)).isoformat() for k in range((last - first).days + 1)]
 
 
@@ -160,7 +160,10 @@ def gtfs_folder(versions, cache):
             continue
         t = pa.concat_tables(parts, promote_options="permissive")
         if len(parts) > 1:
-            t = t.group_by(t.column_names).aggregate([])  # drop repeated rows (shared stops, agency)
+            # drop repeated rows (shared stops, agency), first copies in their order: rotr-opt's results depend on row order
+            cols = t.column_names
+            t = t.append_column("row", pa.array(range(len(t)))).group_by(cols).aggregate([("row", "min")])
+            t = t.sort_by("row_min").select(cols)
         t = t.cast(pa.schema([(c, pa.string()) for c in t.column_names]))
         pacsv.write_csv(t, os.path.join(folder, name + ".txt"),
                         pacsv.WriteOptions(quoting_style="needed"))
