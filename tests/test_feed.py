@@ -1,10 +1,10 @@
-"""Live-feed adapter on real data: two mini caches cut from the gtfsrt.io archive.
+"""Live-feed adapter on two mini caches.
 
-nyc: New York A train, service day 2026-11-18, realtime trips starting 22:30 to 24:00 (their rows
-are all in the next UTC day's file; trips past midnight; trips not in the base timetable).
-msp: Minneapolis route 54, same day: a canceled trip, skipped and no-data stops, normal trips,
-rows in both UTC day files.
-Each cache holds the timetable version in force, cut to the route. Cut with notes/checks/cut_fixture.py.
+nyc: a made-up subway in the shape of New York's feed (tests/made_up.py): trips starting 22:30 to 24:20
+(their rows are all in the next UTC day's file; trips past midnight; trips not in the timetable).
+msp: real data, Minneapolis route 54 from the gtfsrt.io archive, same day:
+a canceled trip, skipped and no-data stops, normal trips, rows in both UTC day files. It holds the timetable version in force, cut to the route.
+Cut with notes/checks/cut_fixture.py.
 Expected times are worked out here from the Parquet rows directly, not through the adapter.
 
 Run: python -m unittest discover tests
@@ -67,7 +67,11 @@ class FeedDay(unittest.TestCase):
     @classmethod
     def run_city(cls, name, agency):
         cache = os.path.join(cls.tmp, name)
-        shutil.copytree(os.path.join(HERE, name), cache)
+        if name == "nyc":
+            import made_up
+            made_up.write(cache)
+        else:
+            shutil.copytree(os.path.join(HERE, name), cache)
         out = io.StringIO()
         n = feed.run(agency, [DATE], out, cache)
         out.seek(0)
@@ -131,6 +135,13 @@ class FeedDay(unittest.TestCase):
         for x in loose:
             self.assertEqual(x["sched_arrive"], "")
             self.assertTrue(x["agency_trip"])
+
+    def test_trip_id_without_its_path(self):
+        """'081000_X..N' in the feed is the timetable's '..._081000_X..N01R', the only trip that starts so."""
+        got = {x["agency_trip"]: x["trip"] for x in self.nyc[1] if x["agency_trip"].endswith(("..N", "..S"))}
+        self.assertGreater(len(got), 1)
+        for rid, trip in got.items():
+            self.assertEqual(trip, f"MADEUP-Weekday-00_{rid}01R")
 
     def test_direction_without_a_timetable_trip(self):
         """New York gives no direction: it is that of the timetable's trips at the same stops."""
