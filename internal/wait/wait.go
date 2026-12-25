@@ -128,13 +128,13 @@ func NewCalc(tt *Timetable, s Settings) *Calc {
 			add(r.pair[0], r.pair[1])
 		}
 	}
-	c.neighbours()
+	c.neighbours(never)
 	for _, id := range tt.Order { // in file order, so links are built the same way every run
 		if !tt.Hubs[id] {
 			continue
 		}
 		a, _ := c.StopNs.Lookup(id)
-		if !c.isStationLink(a, a) {
+		if !c.isStationLink(a, a) && !never[[2]int32{a, a}] {
 			c.hubs[a] = append(c.hubs[a], link{a, c.walk(a, a)})
 		}
 		for _, n := range c.near[a] {
@@ -245,8 +245,9 @@ func (c *Calc) walk(a, b int32) int32 {
 	return max(c.S.WalkMin, int32(math.Round(d/c.S.WalkSpeed))) + c.S.Slack
 }
 
-// neighbours finds, for every boarding stop with a position, the stops within Radius (itself included).
-func (c *Calc) neighbours() {
+// neighbours finds, for every boarding stop with a position, the stops within Radius (itself included),
+// without the pairs the timetable says cannot be transferred between.
+func (c *Calc) neighbours(never map[[2]int32]bool) {
 	cell := func(s *Stop) [2]int { return [2]int{int(math.Floor(s.Lat * 400)), int(math.Floor(s.Lon * 300))} } // about 280 m by 250 m
 	grid := map[[2]int][]int32{}
 	for i, s := range c.stops {
@@ -262,7 +263,7 @@ func (c *Calc) neighbours() {
 		for dx := -1; dx <= 1; dx++ {
 			for dy := -1; dy <= 1; dy++ {
 				for _, j := range grid[[2]int{g[0] + dx, g[1] + dy}] {
-					if c.dist(int32(i), j) <= c.S.Radius {
+					if !never[[2]int32{int32(i), j}] && c.dist(int32(i), j) <= c.S.Radius {
 						c.near[int32(i)] = append(c.near[int32(i)], link{j, c.walk(int32(i), j)})
 					}
 				}

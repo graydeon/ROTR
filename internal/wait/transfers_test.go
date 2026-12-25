@@ -59,3 +59,21 @@ func TestStationTransfers(t *testing.T) {
 		}
 	}
 }
+
+// Stops a and b, 111 m apart: type 3 from a to b keeps that pair out of the street and hub tiers too.
+func TestNeverPairs(t *testing.T) {
+	c := NewCalc(feed(t, "a,a,45,-93,\nb,b,45.001,-93,\n", "a,b,3,\n"), Default)
+	near := func(a, b string) bool {
+		x, _ := c.StopNs.Lookup(a)
+		y, _ := c.StopNs.Lookup(b)
+		for _, l := range c.near[x] {
+			if l.to == y {
+				return true
+			}
+		}
+		return false
+	}
+	if near("a", "b") || !near("b", "a") || !near("a", "a") {
+		t.Errorf("a to b %v, b to a %v, a to a %v; want only a to b left out", near("a", "b"), near("b", "a"), near("a", "a"))
+	}
+}
