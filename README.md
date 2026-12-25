@@ -30,10 +30,10 @@ The last command prints the waits, in minutes. The first lines of its station ta
 ```
 STATION TRANSFERS
                                      connections     sched    actual     diff   missed
-  measured                                22654      4.24      4.84    +0.60    25.6%
+  measured                                22648      4.24      4.78    +0.54    25.6%
 ```
 
-Counting each connection once, not each rider: the timetable promised a 4.24 minute wait and it took 4.84, and in 25.6% the promised train had left before a rider could reach it. This covers the 34% of connections with every train recorded. Further down are the stations with the most waiting. What each line means: [waits at transfers](https://github.com/graydeon/rotr/blob/main/docs/waits.md).
+Counting each connection once, not each rider: the timetable promised a 4.24 minute wait and it took 4.78, and in 25.6% the promised train had left before a rider could reach it. This covers the 34% of connections with every train recorded. Further down are the stations with the most waiting. What each line means: [waits at transfers](https://github.com/graydeon/rotr/blob/main/docs/waits.md).
 
 ## Status
 
