@@ -48,6 +48,15 @@ def main(argv=None):
                        help="where timetables are kept (default: %(default)s)")
     a = p.parse_args(argv)
 
+    if a.cmd != "boston":
+        try:
+            import pyarrow  # noqa: F401  before any download, not after
+        except ModuleNotFoundError:
+            sys.exit(f'rotr: {a.cmd} needs pyarrow: pip install "rotr[subway]"')
+    for path in getattr(a, "history", ()):
+        if not os.path.exists(path):
+            sys.exit(f"rotr: no such file: {path}")
+
     if a.cmd == "subway":
         from . import subway as mod
     else:
@@ -58,8 +67,16 @@ def main(argv=None):
         n = go(sys.stdout)
     else:
         opener = gzip.open if a.out.endswith(".gz") else open
-        with opener(a.out, "wt", encoding="utf-8", newline="") as out:
-            n = go(out)
+        try:
+            with opener(a.out, "wt", encoding="utf-8", newline="") as out:
+                try:
+                    n = go(out)
+                except BaseException:
+                    if os.path.isfile(a.out):  # half a log reads like a whole one; /dev/null is not a file
+                        os.remove(a.out)
+                    raise
+        except OSError as e:
+            sys.exit(f"rotr: {e}")
     print(mod.summary(n), file=sys.stderr)
 
 

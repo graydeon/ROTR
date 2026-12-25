@@ -7,8 +7,9 @@ import (
 )
 
 func main() {
+	const usage = "usage: rotr-opt blocks|run|trips|hold|rules [flags]    (flags of one command: rotr-opt run -h)"
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: rotr-opt blocks|run|trips|hold|rules [flags]")
+		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -22,8 +23,11 @@ func main() {
 		hold(os.Args[2:])
 	case "rules":
 		rules(os.Args[2:])
+	case "-h", "-help", "--help", "help":
+		fmt.Println(usage)
 	default:
 		fmt.Fprintln(os.Stderr, "rotr-opt: unknown command", os.Args[1])
+		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
 	}
 }
