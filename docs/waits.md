@@ -26,7 +26,7 @@ Same-route pairs are not transfers; two branches (`Green-B`, `Green-D`) are diff
 - Missed: the promised vehicle left before the rider was ready, so the rider ends up on a later one.
 - Stranded: no later vehicle that service day. Counted apart, not averaged in.
 - A scheduled wait over 60 minutes is not counted as a connection (it is a route that is not running yet, or a peak-only route at midday).
-- Results that touch an estimated time are kept apart from fully measured ones. Every connection counts the same; there is no ridership weighting.
+- Results that touch an estimated time (of the feeding, the promised or the caught vehicle) are kept apart from fully measured ones. Every connection counts the same; there is no ridership weighting.
 
 Settings: `-walk-speed`, `-walk-min`, `-slack`, `-radius`, `-max-wait`, `-frequent` (the gap that counts as every 15 minutes or more), `-min-station`.
 

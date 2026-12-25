@@ -237,7 +237,7 @@ func (m *TripModel) Add(c *Calc, d *DayData, varOf func(line int32) int32, sc Tr
 		t.Kind = ki
 		t.S, t.SEnd = window(d.Sched, cn, sa, S, func(line, walk int32) (int32, int32) {
 			l := d.Lines[line]
-			if l.Q == Missing || !o.Known {
+			if !Observed(l.Q) || !o.Known {
 				return varOf(line), NoTime
 			}
 			at := or(l.AD, l.AA)

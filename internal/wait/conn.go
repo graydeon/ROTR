@@ -178,7 +178,7 @@ func (d *DayData) Shifted(sched, act func(int32) int32) (s, a map[rds][]dep) {
 type Outcome struct {
 	Sched, Actual int32 // seconds; Actual is -1 when stranded
 	NoNext        bool  // nothing scheduled leaves after ready time that day
-	Known         bool  // measured: feeder and vehicle caught measured, no departure that might come first missing
+	Known         bool  // measured: feeder, promised vehicle and vehicle caught measured, no departure that might come first missing
 	Prom          int32 // line of the promised departure, -1 if none
 	Ready         int32 // actual ready time at the stop of the vehicle caught (or of the promised one if stranded)
 	Walk          int32 // walk and margin to the vehicle caught (or to the promised one if stranded), s
@@ -221,7 +221,7 @@ func (d *DayData) ActualWait(cn *Conn, sched, act map[rds][]dep, fs, fa, limit, 
 			o.Walk = ln.walk
 		}
 	}
-	if ci >= 0 && !Observed(d.Lines[cb.line].Q) {
+	if !Observed(d.Lines[p.line].Q) || ci >= 0 && !Observed(d.Lines[cb.line].Q) {
 		return o
 	}
 	until := int32(1<<31 - 1)

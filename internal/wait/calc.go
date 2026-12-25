@@ -221,7 +221,7 @@ func (c *Calc) connect(f Line, sa int32, cd cand, sched, act map[rds][]dep, line
 		}
 	}
 	q := 0
-	if f.Q == Estimated || ci >= 0 && lines[cbest.line].Q == Estimated {
+	if f.Q == Estimated || lines[p.line].Q == Estimated || ci >= 0 && lines[cbest.line].Q == Estimated {
 		q = 1
 	}
 	g := &c.G[tier][q][rare]
