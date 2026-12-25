@@ -376,6 +376,12 @@ func hold(args []string) {
 			out[hi] = append(out[hi], r)
 		}
 	}))
+	for _, d := range dates {
+		delete(want, d)
+	}
+	for d := range want {
+		check(fmt.Errorf("no lines for %s", d))
+	}
 	if *connKeys != "" {
 		f, err := os.Create(*connKeys)
 		check(err)
