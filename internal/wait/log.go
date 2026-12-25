@@ -140,8 +140,20 @@ func (lr *LogReader) ReadDay(out []Line, routes, stops, trips *Names) ([]Line, e
 		if len(f[2]) > 0 {
 			l.Trip = trips.ID(f[2])
 		}
-		l.Pos = atoi(f[4])
-		l.SA, l.SD, l.AA, l.AD = tm(f[5]), tm(f[6]), tm(f[7]), tm(f[8])
+		for i, x := range [...]*int32{&l.Pos, &l.SA, &l.SD, &l.AA, &l.AD} {
+			b := f[4+i]
+			if len(b) == 0 {
+				if i > 0 {
+					*x = None
+				}
+				continue
+			}
+			v, err := strconv.ParseInt(string(b), 10, 32)
+			if err != nil {
+				return out, fmt.Errorf("%s line %d: %q is not a whole number", lr.name, lr.Lines+2, b)
+			}
+			*x = int32(v)
+		}
 		switch string(f[9]) {
 		case "measured":
 			l.Q = Measured
@@ -230,18 +242,6 @@ func direction(b []byte) int8 {
 		return int8(b[0] - '0')
 	}
 	return -1
-}
-
-func atoi(b []byte) int32 {
-	v, _ := strconv.Atoi(string(b))
-	return int32(v)
-}
-
-func tm(b []byte) int32 {
-	if len(b) == 0 {
-		return None
-	}
-	return atoi(b)
 }
 
 // Observed is true for a time read from the vehicle's record or inferred from a live feed (measured,

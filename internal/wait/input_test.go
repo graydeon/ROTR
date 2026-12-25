@@ -30,3 +30,24 @@ func TestCutLog(t *testing.T) {
 		}
 	}
 }
+
+// A time that is not a whole number of seconds is an error, not midnight; a blank one stays unknown.
+func TestBadNumber(t *testing.T) {
+	row := "2026-11-18\tr\t0\tt\ts\t%\t10\t10\t\t\tmissing\ty\n"
+	good := strings.Replace(row, "%", "1", 1)
+	if l, err := readLog(t, good+strings.Replace(row, "%", "", 1)); err != nil || l[1].Pos != 0 || l[1].AA != None {
+		t.Error("blank position:", l, err)
+	}
+	for _, bad := range []string{strings.Replace(row, "%", "1.5", 1), strings.Replace(good, "\t10\t10", "\t10:05:00\t10", 1), strings.Replace(good, "\t10\t10", "\t10\t9999999999", 1)} {
+		if _, err := readLog(t, good+bad); err == nil || !strings.Contains(err.Error(), "line 3") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}
+
+func TestSameLogTwice(t *testing.T) {
+	c := NewCalc(&Timetable{}, Default)
+	if err := Run(c, []string{"testdata/orient-heights.tsv", "../wait/testdata/orient-heights.tsv"}); err == nil {
+		t.Error("the same log twice was counted twice")
+	}
+}
