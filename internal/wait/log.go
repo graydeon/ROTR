@@ -126,7 +126,7 @@ func (lr *LogReader) ReadDay(out []Line, routes, stops, trips *Names) ([]Line, e
 	for lr.next != nil && lr.Date == day {
 		splitInto(lr.next, cols[:], f[:])
 		l := Line{Route: routes.ID(f[0]), Stop: stops.ID(f[3]), Trip: -1}
-		l.Dir = int8(atoi(f[1]))
+		l.Dir = direction(f[1])
 		if len(f[2]) > 0 {
 			l.Trip = trips.ID(f[2])
 		}
@@ -202,6 +202,15 @@ func splitInto(b []byte, cols []int, out [][]byte) {
 			out[i] = all[c]
 		}
 	}
+}
+
+// direction is -1 when the log does not give 0 or 1, so that a train of unknown direction is not taken
+// for one of direction 0.
+func direction(b []byte) int8 {
+	if len(b) == 1 && (b[0] == '0' || b[0] == '1') {
+		return int8(b[0] - '0')
+	}
+	return -1
 }
 
 func atoi(b []byte) int32 {

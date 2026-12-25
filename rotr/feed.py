@@ -179,6 +179,14 @@ def nyct_key(trip_id):
     return trip_id.split("_", 1)[1] if trip_id.count("_") >= 2 else trip_id
 
 
+def direction(obs, stop, trip_key):
+    """Direction of a train that has no timetable trip, at one of its stops. The New York subway feed gives
+    none, or 0 for both ways; there the stop id ends in N (0 in the timetable) or S (1)."""
+    if trip_key == "nyct" and stop[-1:] in ("N", "S"):
+        return "01"[stop[-1] == "S"]
+    return obs.direction
+
+
 def last_predictions(paths, date, n):
     """{realtime trip id: Seen} for trips the feed says start on `date` (YYYYMMDD).
     Seen.stops maps (stop_sequence, stop_id) to the stop's last row: (arrive, depart, last seen, stop relationship).
@@ -383,7 +391,7 @@ def run(agency, dates, out, cache, positions=False):
             for (seq, stop), pred in sorted(obs.stops.items(), key=lambda x: x[1][0] or x[1][1] or 0):
                 got = None if obs.canceled else reached(pred, n)
                 if got:
-                    lines.append((obs.route, obs.direction, "", stop, "" if seq is None else seq,
+                    lines.append((obs.route, direction(obs, stop, cfg["trip_key"]), "", stop, "" if seq is None else seq,
                                   None, None, got[0] - o, got[1] - o, obs.vehicle, QUALITY, rid))
         for route, d, tid, stop, seq, sa, sd, aa, ad, veh, q, key in lines:
             n["lines"] += 1

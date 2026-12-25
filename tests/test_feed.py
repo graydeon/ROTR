@@ -132,6 +132,23 @@ class FeedDay(unittest.TestCase):
             self.assertEqual(x["sched_arrive"], "")
             self.assertTrue(x["agency_trip"])
 
+    def test_direction_without_a_timetable_trip(self):
+        """New York gives no direction: it is that of the timetable's trips at the same stops."""
+        log = self.nyc[1]
+        ways = collections.defaultdict(set)
+        for x in log:
+            if x["trip"]:
+                ways[x["stop"][-1]].add(x["direction"])
+        self.assertEqual(ways, {"N": {"0"}, "S": {"1"}})
+        loose = [x for x in log if not x["trip"]]
+        self.assertEqual({x["stop"][-1] for x in loose}, {"N", "S"})
+        for x in loose:
+            self.assertEqual({x["direction"]}, ways[x["stop"][-1]], x)
+        # the subway feed also gives 0 for trains both ways
+        south = feed.Seen("6", "0", {}, 0, "", False)
+        self.assertEqual(feed.direction(south, "601S", "nyct"), "1")
+        self.assertEqual(feed.direction(south, "601S", "exact"), "0")
+
     def test_first_stop_equal_to_schedule_is_missing(self):
         n, log, _ = self.nyc
         self.assertGreater(n["first_is_schedule"], 0)
