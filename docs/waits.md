@@ -20,7 +20,7 @@ Same-route pairs are not transfers; two branches (`Green-B`, `Green-D`) are diff
 **The wait at one connection.** A connection is a scheduled arrival of one route, paired with each other route and direction leaving a linked stop. Ready time = arrival + the timetable's `min_walk_time` + 30 s slack. Without `min_walk_time`, arrival + `min_transfer_time` (no slack: MBTA's `min_transfer_time` is `min_walk_time` plus its own buffer, on every row that has both). Without either, arrival + the distance at 1.2 m/s (at least 60 s) + 30 s. The wait is the next departure at or after ready time, minus ready time. It is computed from scheduled times and again from actual times for the same connection.
 
 - Bus history at mid-route stops records a departure only; it is used as the arrival. This errs toward more missed connections.
-- A vehicle at its trip's first stop is not arriving; at its last stop it is not leaving.
+- A vehicle at its trip's first stop is not arriving; at its last stop it is not leaving. For a vehicle with no timetable trip, that is the last stop recorded of it, if timetable trips of its route and direction end there.
 - Actual departures include trains with no timetable trip (`ADDED-`): they are real trains.
 - A connection is measured only if the feeding vehicle was observed, and if every scheduled departure of the other route at that stop, from 30 minutes before the promised one up to the vehicle caught, was observed. Otherwise the rider might have caught a vehicle the log does not show, so the connection is counted as not measured. No result uses a line marked `missing`.
 - Missed: the promised vehicle left before the rider was ready, so the rider ends up on a later one.

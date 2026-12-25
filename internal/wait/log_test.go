@@ -36,3 +36,31 @@ func TestUnknownDirection(t *testing.T) {
 		}
 	}
 }
+
+// A train with no timetable trip runs s1 to s3, its lines out of order in the log: it can be caught at s1
+// and s2, not at s3, where it ends, as the timetable's trips do. A train last recorded at s2 went on from
+// there. A detour stop of a trip that is in the timetable is not its end.
+func TestRunEnds(t *testing.T) {
+	lines, err := readLog(t, "2026-11-18\tr\t0\t\ts3\t\t\t\t300\t300\tpredicted\tx\n"+
+		"2026-11-18\tr\t0\t\ts1\t\t\t\t100\t100\tpredicted\tx\n"+
+		"2026-11-18\tr\t0\t\ts2\t\t\t\t200\t200\tpredicted\tx\n"+
+		"2026-11-18\tr\t0\tt\ta\t1\t10\t10\t10\t10\tmeasured\ty\n"+
+		"2026-11-18\tr\t0\tt\ts3\t2\t90\t90\t90\t90\tmeasured\ty\n"+
+		"2026-11-18\tr\t0\t\ts2\t\t\t\t250\t250\tpredicted\tz\n"+
+		"2026-11-18\tr\t0\t\td\t\t\t\t50\t50\tmeasured\ty\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, act, _ := departures(lines, []int32{2})
+	got := map[int32]bool{}
+	for _, ds := range act {
+		for _, d := range ds {
+			got[d.t] = true
+		}
+	}
+	for at, want := range map[int32]bool{10: true, 50: true, 90: false, 100: true, 200: true, 250: true, 300: false} {
+		if got[at] != want {
+			t.Errorf("departure at %d: %v, want %v", at, got[at], want)
+		}
+	}
+}

@@ -39,6 +39,7 @@ var (
 type Line struct {
 	Route, Stop, Trip int32 // interned; Trip is -1 when the line has no timetable trip
 	Dir, Q            int8
+	Last              bool // the last stop recorded of a vehicle run with no timetable trip
 	Pos               int32
 	SA, SD, AA, AD    int32 // seconds since the start of the service day, or None
 }
@@ -122,6 +123,9 @@ func (lr *LogReader) ReadDay(out []Line, routes, stops, trips *Names) ([]Line, e
 	c := lr.col
 	cols := [...]int{c["route"], c["direction"], c["trip"], c["stop"], c["position"],
 		c["sched_arrive"], c["sched_depart"], c["actual_arrive"], c["actual_depart"], c["quality"]}
+	run, hasRun := c["agency_trip"]
+	type end struct{ line, t int32 }
+	last := map[string]end{} // each vehicle run's latest line, by its id in the feed
 	var f [10][]byte
 	for lr.next != nil && lr.Date == day {
 		splitInto(lr.next, cols[:], f[:])
@@ -150,6 +154,12 @@ func (lr *LogReader) ReadDay(out []Line, routes, stops, trips *Names) ([]Line, e
 		default:
 			return out, fmt.Errorf("%s: quality %q", lr.name, f[9])
 		}
+		if id := field(lr.next, run); hasRun && len(id) > 0 {
+			t := or(or(l.AD, l.AA), or(l.SD, l.SA))
+			if e, ok := last[string(id)]; !ok || t >= e.t {
+				last[string(id)] = end{int32(len(out)), t}
+			}
+		}
 		out = append(out, l)
 		lr.Lines++
 		if !lr.sc.Scan() {
@@ -163,6 +173,9 @@ func (lr *LogReader) ReadDay(out []Line, routes, stops, trips *Names) ([]Line, e
 			}
 			lr.Date = string(d)
 		}
+	}
+	for _, e := range last {
+		out[e.line].Last = out[e.line].Trip < 0
 	}
 	return out, lr.sc.Err()
 }

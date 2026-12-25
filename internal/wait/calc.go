@@ -291,8 +291,16 @@ func (c *Calc) connect(f Line, sa int32, cd cand, sched, act map[rds][]dep, line
 // trips) and the actual ones (every line that is not missing), sorted, and which routes leave each stop.
 func departures(lines []Line, lastPos []int32) (sched, act map[rds][]dep, at map[int32][]rd) {
 	// Departures: scheduled from timetable trips, actual from every line that is not missing.
-	// A vehicle at the last stop of its trip is not leaving. A recorded time is a departure,
-	// else an arrival (Boston bus history records one time per stop).
+	// A vehicle at the last stop of its trip is not leaving, nor is one with no timetable trip at the
+	// last stop recorded of it, if timetable trips of its route and direction end there. If none do, the
+	// record stopped and the vehicle went on. A recorded time is a departure, else an arrival (Boston
+	// bus history records one time per stop).
+	ends := map[rds]bool{}
+	for _, l := range lines {
+		if l.Trip >= 0 && l.Pos == lastPos[l.Trip] {
+			ends[rds{rd{l.Route, l.Dir}, l.Stop}] = true
+		}
+	}
 	sched, act, at = map[rds][]dep{}, map[rds][]dep{}, map[int32][]rd{}
 	seen := map[rds]bool{}
 	note := func(k rds) {
@@ -302,10 +310,10 @@ func departures(lines []Line, lastPos []int32) (sched, act map[rds][]dep, at map
 		}
 	}
 	for i, l := range lines {
-		if l.Trip >= 0 && l.Pos == lastPos[l.Trip] {
+		k := rds{rd{l.Route, l.Dir}, l.Stop}
+		if l.Trip >= 0 && l.Pos == lastPos[l.Trip] || l.Last && ends[k] {
 			continue
 		}
-		k := rds{rd{l.Route, l.Dir}, l.Stop}
 		if l.Trip >= 0 {
 			if t := or(l.SD, l.SA); t != None {
 				sched[k] = append(sched[k], dep{t, int32(i)})
