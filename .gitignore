@@ -5,3 +5,5 @@ build/
 dist/
 .venv/
 /rotr-wait
+/rotr-opt
+/venv/

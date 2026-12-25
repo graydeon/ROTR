@@ -10,6 +10,31 @@ Route Offset Transfer Retimer.
 
 Measures how long riders wait at transit transfers, and tests whether a fix holds up on days it has not seen. A city's timetable and delay history go in; out come the waits, a retimed timetable that needs no extra vehicles, and a score for it on unseen days. So far the savings are very small.
 
+## Try it
+
+One day of Boston's subway: 21 MB to download, under a minute to run. Needs Python 3.10 or later with venv, git, curl, and Go 1.27 or later (Go 1.21 or later fetches 1.27 itself).
+
+```bash
+git clone https://github.com/graydeon/ROTR && cd ROTR
+python3 -m venv venv && . venv/bin/activate
+pip install ".[subway]"
+go build -o . ./cmd/...
+
+curl -fO https://performancedata.mbta.com/lamp/subway-on-time-performance-v1/2026-11-18-subway-on-time-performance-v1.parquet
+rotr subway 2026-11-18-subway-on-time-performance-v1.parquet --cache boston -o subway.tsv.gz
+./rotr-wait -gtfs boston/20261118.zip subway.tsv.gz
+```
+
+The last command prints the waits, in minutes. The first lines of its station table (columns cut here):
+
+```
+STATION TRANSFERS
+                                     connections     sched    actual     diff   missed
+  measured                                22654      4.24      4.84    +0.60    25.6%
+```
+
+Counting each connection once, not each rider: the timetable promised a 4.24 minute wait and it took 4.84, and in 25.6% the promised train had left before a rider could reach it. This covers the 34% of connections with every train recorded. Further down are the stations with the most waiting. What each line means: [waits at transfers](https://github.com/graydeon/rotr/blob/main/docs/waits.md).
+
 ## Status
 
 Runs on Boston (bus and subway, recorded history), New York (subway and bus) and Minneapolis (bus and light rail), both from archived live feeds.
@@ -66,13 +91,15 @@ From a checkout, in bash, with Python 3.10 or later and Go 1.27 or later. Each c
 ```bash
 python3 -m venv venv && . venv/bin/activate
 pip install ".[subway]"
-go build ./cmd/rotr-opt
+go build -o . ./cmd/...
 
 TUNE=2026-11-02,2026-11-03,2026-11-04,2026-11-05,2026-11-16,2026-11-17
 TEST=2026-11-18,2026-11-19,2026-11-23,2026-11-24,2026-11-25,2026-11-30
 DAYS=$(echo $TUNE,$TEST | tr , ' ')
 
-# Boston: download "MBTA Bus Arrival Departure Times 2026" (link below) and unzip the November file here
+# Boston: "MBTA Bus Arrival Departure Times 2026" (350 MB, page linked below), November only
+curl -fL -o bus-2026.zip https://www.arcgis.com/sharing/rest/content/items/9d8a8cad277545c984c1b25ed10b7d3c/data
+unzip -j bus-2026.zip '*_2026-11.csv'
 for d in $DAYS; do
   curl -fO https://performancedata.mbta.com/lamp/subway-on-time-performance-v1/$d-subway-on-time-performance-v1.parquet
 done
@@ -116,10 +143,12 @@ Boston's bus history is on the [MBTA open data portal](https://mbta-massdot.open
 
 ## Install
 
+`rotr`, which writes the event logs, is on PyPI. `rotr-wait` and `rotr-opt`, which read them, are built from a checkout.
+
 ```
-pip install rotr              # Python 3.10 or later, no dependencies
-pip install "rotr[subway]"    # adds pyarrow, for the subway files and rotr feed
-go build ./cmd/rotr-wait ./cmd/rotr-opt    # Go 1.27 or later, from a checkout
+pip install rotr              # Python 3.10 or later, no dependencies: rotr boston
+pip install "rotr[subway]"    # adds pyarrow, for rotr subway and rotr feed
+go build -o . ./cmd/...       # Go 1.27 or later: writes ./rotr-wait and ./rotr-opt
 ```
 
 ## Use
@@ -135,6 +164,8 @@ rotr-opt hold -gtfs FEED.zip -days DATES -rules RULES.tsv -pred PREDICTIONS.tsv.
   -loads LOADS.tsv.gz -conn-riders RIDERS.tsv msp.tsv.gz
 rotr-opt rules -pair-stats PAIRS. -city Minneapolis -days DATES RULES.tsv > TABLE.tsv
 ```
+
+`FEED.zip` is the timetable `rotr` downloaded into its cache (`~/.cache/rotr`, or `--cache`): `YYYYMMDD.zip` for Boston, `gtfs/*.zip` there for the other cities. If the days span several timetables, repeat `-gtfs` for each. One day of Minneapolis is about 1.2 GB to download, since each day also needs the next day's file.
 
 Where the data comes from and what each command prints is in the docs below.
 
