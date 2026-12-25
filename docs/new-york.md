@@ -57,5 +57,8 @@ One offset per bus route, subway fixed, scored on station and street transfers (
 | Scheduled wait | 8.769 to 8.749 min (-0.23%) | 8.769 to 8.726 min (-0.49%) |
 | Actual wait, predicted connections | 11.18 to 11.13 min | 11.21 to 11.09 min |
 | Missed connections | 18.58% to 18.69% | 18.61% to 18.76% |
+| Stranded riders, six days | 43,133 to 47,298 | 40,750 to 45,687 |
+
+The actual wait leaves stranded riders out. With each counted as a 60-minute wait, the strict timetable saves 0.046 min, not 0.056. It does not meet the [bar](roadmap.md). Scored on all transfers, hub ones too, 0.6.1 saves 0.050 min ([three cities](retiming.md)).
 
 Boston with the same rule and days: -0.11% (strict) and -0.49% (no limits) of scheduled wait.

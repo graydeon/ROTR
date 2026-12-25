@@ -8,23 +8,104 @@
 
 Route Offset Transfer Retimer.
 
-A retimer for transit timetables: a city's timetable and delay history in, a retimed timetable out, so riders wait less at transfers without extra vehicles. ROTR measures the waiting from recorded or live-feed arrivals, searches for better timings, and checks every answer on days the search has not seen.
+Measures how long riders wait at transit transfers, and tests whether a fix holds up on days it has not seen. A city's timetable and delay history go in; out come the waits, a retimed timetable that needs no extra vehicles, and a score for it on unseen days. So far the savings are very small.
 
 ## Status
 
 Runs on Boston (bus and subway, recorded history), New York (subway and bus) and Minneapolis (bus and light rail), both from archived live feeds.
 
-| November 2026 | Times | Transfers shown | With times | Scheduled wait | Actual wait | Missed | One offset per route, unseen days |
-|---|---|---|---|---|---|---|---|
-| Boston | recorded | station | 60% | 13.3 min | 14.2 min | 14.2% | −0.11% scheduled, −0.010 min actual |
-| New York | predicted | subway station | 31% | 5.3 min | 5.8 min | 15.7% | −0.23%, −0.056 min |
-| Minneapolis | predicted | hub | 42% | 15.2 min | 15.7 min | 8.0% | −0.80%, −0.086 min |
+**In short: ROTR produces timetables that need no extra vehicles, and on days the search has not seen they save very little.** No valid retimed timetable and no holding rule passes every bar set for it.
 
-Not like for like: Boston's times are recorded, the others are worked out from live predictions; station, hub and street transfers mean different things in each city's timetable; each city is missing a different share of times ("With times"). The retiming column scores station and street transfers in all three cities (0.4.0, before the hub tier), strict vehicle rule, scheduled change on every eligible connection and actual change on those with times.
+Waits as they stand, November 2026, every connection the same:
 
-So far retiming has gained little on unseen days: one offset per route (all three cities), and ceilings with no vehicle limits for real-delay targets, rider weights and time-of-day offsets (Boston) and single trips moved by up to 3 minutes (Minneapolis, at most 0.11 min per connection). None reached the bar set beforehand. These are results for those cities, dates and levers, not a verdict on retiming. Details: [retiming](https://github.com/graydeon/rotr/blob/main/docs/retiming.md).
+| | Times | Transfers shown | With times | Scheduled wait | Actual wait | Missed |
+|---|---|---|---|---|---|---|
+| Boston | recorded | station | 60% | 13.3 min | 14.2 min | 14.2% |
+| New York | predicted | subway station | 31% | 5.3 min | 5.8 min | 15.7% |
+| Minneapolis | predicted | hub | 42% | 15.2 min | 15.7 min | 8.0% |
 
-Holding rules (buses wait up to H seconds for late connecting riders) are a second output, tested in Minneapolis on 19 unseen days with buses knowing only the live feed's predictions. A learned rule with H = 180 s cut missed hub connections from 8.2% to 7.0% and passed the city bar, which counts connections. Then riders were estimated, from Fall 2024 stop counts and a 2022 on-board survey, not measured: that rule saves about 2,000 rider-minutes of waiting a day and delays riders on the bus and at later stops by about 35,000. Every rule that holds for connections in general loses the same way, at every H and in every sensitivity case. A rule of 49 pairs chosen on riders is slightly ahead and undecided. No holding rule passes the bar as it now stands. Details: [holding](https://github.com/graydeon/rotr/blob/main/docs/holding.md).
+Not like for like: Boston's times are recorded, the others are worked out from live predictions; station, hub and street transfers mean different things in each city's timetable; each city is missing a different share of times ("With times").
+
+## Held-out results
+
+**Retiming: one offset per bus route, a valid timetable.** Chosen on six November 2026 weekdays, scored on six others. Every kind of transfer (station, hub, street), strict vehicle rule.
+
+| Six unseen days | Boston | New York | Minneapolis |
+|---|---|---|---|
+| Actual wait, riders who still catch a vehicle | 13.759 → 13.750 min (−0.010) | 11.203 → 11.153 (−0.050) | 15.555 → 15.513 (−0.042) |
+| Change if each stranded rider counts as a 60-min wait (180-min) | −0.008 (−0.005) | −0.043 (−0.026) | −0.035 (−0.016) |
+| Missed connections | 15.04% → 15.06% | 18.47% → 18.56% | 8.10% → 8.16% |
+| Stranded: no later vehicle that day | 3,296 → 3,343 | 48,726 → 52,099 | 5,261 → 5,633 |
+| Unseen days with a lower actual wait | 6 of 6 | 6 of 6 | 6 of 6 |
+| Connections with times, scored | 1.6 M of 4.3 M (38%) | 23.8 M of 47.3 M (50%) | 2.4 M of 4.5 M (52%) |
+| Scheduled wait, all connections (not an unseen test) | −0.11% | −0.23% | −0.77% |
+| Bar: −0.25 min, or 1 point fewer missed, and no more stranded | not met | not met | not met |
+
+The scheduled row is not a test on unseen days: both halves run essentially the same timetable, so only the actual rows are.
+
+**What works**
+
+- The vehicle rule: in the retimed timetable every bus can still reach its next trip, checked on every handoff.
+- The average actual wait falls on every unseen day in all three cities, by half a second to 3 seconds a connection.
+- Holding buses for late riders cuts missed connections. In Minneapolis, on 19 unseen days, a learned rule (up to 180 s, live predictions only) took hub misses from 8.2% to 7.0% and passed the city bar, which counts connections.
+
+**Where it stops**
+
+- **Retiming whole routes** gains far less than the bar and leaves slightly more riders missing a connection or stranded, in all three cities. The gain also depends on what is counted: offsets chosen in 0.4.0 on Minneapolis street transfers save 0.086 min there, yet make hub transfers 0.011 min worse and estimated riders' waits 0.05 min worse on 13 unseen days ([per hub](https://github.com/graydeon/rotr/blob/main/docs/hubs-minneapolis.md), [by riders](https://github.com/graydeon/rotr/blob/main/docs/retiming-riders.md)). Chosen on riders instead, the valid timetable saves 0.001 min per rider.
+- **Lifting the vehicle limits** (ceilings, not valid timetables) does not reach the bar either: at most 0.15 min per connection in Boston, 0.11 for single trips moved by up to 3 minutes in Minneapolis (0.18 with vehicle positions mixed in), and 0.23 or 0.16 per estimated rider, depending on the estimate, for offsets by time of day in Minneapolis that do not shorten the day.
+- **Retiming from the timetable alone** promises more than arrives. In Minneapolis, single-trip moves chosen that way save 0.33 min on paper and 0.11 on unseen days, with more missed connections and more stranded riders.
+- **Broad holding costs riders more than it saves.** With riders estimated from Fall 2024 stop counts and a 2022 survey, not measured, the rule that passed the city bar saves about 2,000 rider-minutes a day and costs about 35,000. Every rule that holds for connections in general costs 6 to 25 times what it saves, and loses in every sensitivity case. A rule of 49 pairs chosen on riders is slightly ahead (+203 rider-minutes a day) and undecided: above zero in 7 of 12 cases, where the bar asks for all 12.
+- **Most of the wait is not timing.** Of 11.6 estimated minutes a transferring rider waits in Minneapolis, 7.5 come from how often the two routes run, 3.7 from how they are timed, 0.4 from delays ([where the wait goes](https://github.com/graydeon/rotr/blob/main/docs/where-the-wait-goes.md)).
+
+New York and Minneapolis figures changed in 0.6.1 because the earlier ones came from 0.4.0, which had no hub transfers ([why](https://github.com/graydeon/rotr/blob/main/docs/retiming.md)). These are results for those cities, dates and levers, not a verdict on retiming. Predicted times are a live feed's last prediction, not recorded arrivals. Details: [retiming](https://github.com/graydeon/rotr/blob/main/docs/retiming.md), [holding](https://github.com/graydeon/rotr/blob/main/docs/holding.md), [the bars](https://github.com/graydeon/rotr/blob/main/docs/roadmap.md).
+
+## Reproduce Held-Out Evaluation
+
+From a checkout, in bash, with Python 3.10 or later and Go 1.27 or later. Each city stands alone.
+
+```bash
+python3 -m venv venv && . venv/bin/activate
+pip install ".[subway]"
+go build ./cmd/rotr-opt
+
+TUNE=2026-11-02,2026-11-03,2026-11-04,2026-11-05,2026-11-16,2026-11-17
+TEST=2026-11-18,2026-11-19,2026-11-23,2026-11-24,2026-11-25,2026-11-30
+DAYS=$(echo $TUNE,$TEST | tr , ' ')
+
+# Boston: download "MBTA Bus Arrival Departure Times 2026" (link below) and unzip the November file here
+for d in $DAYS; do
+  curl -fO https://performancedata.mbta.com/lamp/subway-on-time-performance-v1/$d-subway-on-time-performance-v1.parquet
+done
+rotr boston MBTA-Bus-Arrival-Departure-Times_2026-11.csv --cache boston -o bus.tsv.gz
+rotr subway 2026-11-*-subway-on-time-performance-v1.parquet --cache boston -o subway.tsv.gz
+./rotr-opt run $(printf -- '-gtfs %s ' boston/*.zip) -blocks boston/20261102.zip \
+  -tune $TUNE -test $TEST -hub -street bus.tsv.gz subway.tsv.gz > boston.txt
+
+# New York
+rotr feed nyc-subway $DAYS --cache nyc -o nyc-subway.tsv.gz
+rotr feed nyc-bus $DAYS --cache nyc -o nyc-bus.tsv.gz
+./rotr-opt run $(printf -- '-gtfs %s ' nyc/gtfs/*.zip) -blocks nyc/gtfs/cfe4d605c586+*.zip \
+  -tune $TUNE -test $TEST -hub -street nyc-bus.tsv.gz nyc-subway.tsv.gz > nyc.txt
+
+# Minneapolis
+rotr feed minneapolis $DAYS --cache msp -o msp.tsv.gz
+./rotr-opt run $(printf -- '-gtfs %s ' msp/gtfs/*.zip) -blocks msp/gtfs/8a0ad60b08de.zip \
+  -tune $TUNE -test $TEST -hub -street msp.tsv.gz > msp.txt
+
+grep 'SUMMARY.TEST' boston.txt nyc.txt msp.txt
+```
+
+The last line prints the unseen days of the [held-out results](#held-out-results): connections with times, then actual wait, missed (%) and stranded, each before and after.
+
+| | Actual wait | Missed | Stranded | Download | Time | Peak memory |
+|---|---|---|---|---|---|---|
+| Boston | −0.010 min | +0.02 points | +47 | 0.6 GB | 6 min | 2 GB |
+| New York | −0.050 min | +0.09 points | +3,373 | 30 GB | 42 min | 14 GB |
+| Minneapolis | −0.042 min | +0.06 points | +372 | 9 GB | 16 min | 3 GB |
+
+Time and memory were measured on an 8-core Ryzen 7 2700X with the files already downloaded; add the download time.
+
+Boston's bus history is on the [MBTA open data portal](https://mbta-massdot.opendata.arcgis.com/datasets/9d8a8cad277545c984c1b25ed10b7d3c); New York and Minneapolis come from the [gtfsrt.io](https://gtfsrt.io) archive. The search is seeded: the same files give the same output. The stranded-rider changes in the table above are (wait × reached + 60 × stranded) / (reached + stranded), before and after, from the ACTUAL lines under TEST DAYS. The Minneapolis holding and rider results are not covered here: they need 50 days of feeds; their commands are in [holding](https://github.com/graydeon/rotr/blob/main/docs/holding.md) and [retiming by riders](https://github.com/graydeon/rotr/blob/main/docs/retiming-riders.md).
 
 ## What it does
 
@@ -61,7 +142,7 @@ Where the data comes from and what each command prints is in the docs below.
 
 1. **An independent trip planner as outside judge** of a retimed timetable.
 2. **Chicago.**
-3. **Levers not yet tested:** running-time changes, other seasons, holding in a second city.
+3. **Levers not yet tested:** running-time changes, other seasons, holding or rider weights from a survey in a second city.
 
 More in the [roadmap](https://github.com/graydeon/rotr/blob/main/docs/roadmap.md).
 
@@ -75,6 +156,8 @@ More in the [roadmap](https://github.com/graydeon/rotr/blob/main/docs/roadmap.md
 - [Event log format](https://github.com/graydeon/rotr/blob/main/docs/event-log.md)
 - [Waits at transfers](https://github.com/graydeon/rotr/blob/main/docs/waits.md)
 - [Retiming](https://github.com/graydeon/rotr/blob/main/docs/retiming.md)
+- [Retiming by riders, Minneapolis](https://github.com/graydeon/rotr/blob/main/docs/retiming-riders.md)
+- [Where the wait goes](https://github.com/graydeon/rotr/blob/main/docs/where-the-wait-goes.md)
 - [Holding, Minneapolis](https://github.com/graydeon/rotr/blob/main/docs/holding.md)
 - [Minneapolis, per hub](https://github.com/graydeon/rotr/blob/main/docs/hubs-minneapolis.md)
 - [Roadmap](https://github.com/graydeon/rotr/blob/main/docs/roadmap.md)

@@ -42,7 +42,7 @@ The timetable marks no stations (its 30 parent stations each serve one route), s
 
 ## Retiming
 
-**One offset per bus route** (0.4.0, street transfers before the hub tier existed; strict vehicle rule; tuned 2, 3, 4, 5, 16, 17 November, tested 18, 19, 23, 24, 25, 30 November): scheduled wait 14.68 to 14.57 min (−0.80%), actual 15.62 to 15.53 min (−0.086) on predicted connections (53% of eligible), missed 8.06% to 8.18%.
+**One offset per bus route** (0.4.0, street transfers before the hub tier existed; strict vehicle rule; tuned 2, 3, 4, 5, 16, 17 November, tested 18, 19, 23, 24, 25, 30 November): scheduled wait 14.68 to 14.57 min (−0.80%), actual 15.62 to 15.53 min (−0.086) on predicted connections (53% of eligible), missed 8.06% to 8.18%, stranded 3,848 to 4,248 over the six days. The actual wait leaves stranded riders out; with each counted as a 60-minute wait the gain is 0.076. On hub transfers the same offsets are 0.011 min worse ([per hub](hubs-minneapolis.md)), and 0.05 min worse per estimated rider ([by riders](retiming-riders.md#earlier-results-counted-in-riders)). Chosen and scored on all transfers, hub ones too, 0.6.1 saves 0.042 min ([three cities](retiming.md)). Neither meets the [bar](roadmap.md).
 
 **Single trips, ceiling** (`rotr-opt trips`): see [retiming](retiming.md#single-trips). The most found on days the search had not seen is 0.11 min per connection, below the bar. A search that sees only the timetable, no delays, finds the same 0.11.
 

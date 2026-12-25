@@ -33,4 +33,4 @@ Next:
 
 1. **Outside judge.** Plan the same trips on the original and the retimed timetable with an independent trip planner.
 2. **Chicago.** `rotr feed` needs only its settings.
-3. **Levers not yet tested:** running-time changes (tested next; the single-trip gain turned out to be the timetable's own alignment, so little is expected), other seasons, rider weights outside Boston.
+3. **Levers not yet tested:** running-time changes (tested next; the single-trip gain turned out to be the timetable's own alignment, so little is expected), other seasons, holding or survey-based rider weights in a second city.

@@ -14,7 +14,7 @@ rotr-opt run -gtfs ... -blocks 20261102.zip \
 
 **Vehicles.** A set of offsets is allowed only if every bus, going from one trip to the next on its block (`block_id`, per service date), keeps at least the minimum layover (`-layover`, default 3 min). If the timetable already gives less, the gap may not shrink. If the next trip starts at a different stop, the gap may not shrink at all: the drive time is not published. `-station` treats two stops of one station as one stop. 36% of weekday blocks serve more than one route, so most routes cannot move alone (112 of 153 at 3 min). Linked routes can still move together.
 
-**Score.** Scheduled minutes waited over every eligible station connection: something leaves within 60 minutes in the timetable as it stands. After a shift, a wait is capped at 60 minutes, also when nothing leaves later that day, so a shift cannot drop a connection from the score. A connection depends only on how far its two routes move against each other, so connections are summed per route pair into tables over that difference. Rescoring a route touches only its own pairs. A whole run takes under a minute.
+**Score.** Scheduled minutes waited over every eligible station connection: something leaves within 60 minutes in the timetable as it stands. After a shift, a wait is capped at 60 minutes, also when nothing leaves later that day, so a shift cannot drop a connection from the score. A connection depends only on how far its two routes move against each other, so connections are summed per route pair into tables over that difference. Rescoring a route touches only its own pairs. A whole run takes 1 to 8 minutes, depending on the city.
 
 **Search.** Coordinate descent. Moving a route pushes every route its buses tie it to, each by the least it must. Runs from zero and from 20 random feasible starts.
 
@@ -39,6 +39,21 @@ On the 14 bus routes at Ruggles, with every other route held at zero, OR-Tools C
 MobilityData's validator (9.0.1) gives both retimed zips exactly the notices and counts of the original feed. The retimed zip moves only trips that run on the tuned weekday. Other service days keep their times, because their blocks were not checked.
 
 Reading: the scheduled gain is about 1.4 seconds per connection. On measured connections, real delays shrink it to about half a second. The day-by-day changes run from −0.020 to +0.004 min.
+
+**Three cities, every kind of transfer.** The same days, search and strict vehicle rule (`-hub -street`, 0.6.1). Unseen days:
+
+| | Boston | New York | Minneapolis |
+|---|---|---|---|
+| Actual wait, riders reached | 13.759 → 13.750 min (−0.010) | 11.203 → 11.153 (−0.050) | 15.555 → 15.513 (−0.042) |
+| The same on the tune days | −0.007 | −0.045 | −0.050 |
+| Change with each stranded rider as 60 min / 180 min | −0.008 / −0.005 | −0.043 / −0.026 | −0.035 / −0.016 |
+| Missed | 15.04% → 15.06% | 18.47% → 18.56% | 8.10% → 8.16% |
+| Stranded, six days | 3,296 → 3,343 | 48,726 → 52,099 | 5,261 → 5,633 |
+| Scheduled wait, every eligible connection | 12.632 → 12.618 (−0.11%) | 8.790 → 8.770 (−0.23%) | 14.578 → 14.466 (−0.77%) |
+
+None meets the [bar](roadmap.md), and each strands more riders. **Correction (0.6.1):** the README gave the change in wait without the rise in missed and stranded riders. The average leaves stranded riders out, so a rider who becomes stranded lowers it. The third row puts them back: at 60 minutes, the cap on scheduled waits, the gain shrinks by 14% to 17%; at 180, what the search for actual waits charges, by 48% to 62%. The commands are in the [README](../README.md#reproduce-held-out-evaluation).
+
+**Why the New York and Minneapolis figures changed in 0.6.1.** Up to 0.6.0 the README gave results of 0.4.0: actual wait −0.056 min in New York and −0.086 in Minneapolis. That version had no hub tier. Since 0.5.0 `-street` alone leaves hub transfers out in those two cities, so later versions could not repeat them; the table above scores all transfers. In Minneapolis the larger set halves the gain. Also, `rotr feed` wrote the joined New York bus timetable in a different row order each time, and the 0.4.0 result depends a little on that order (−0.049 instead of −0.056 with another order). The order is now fixed.
 
 **Does a route's delay stay the same when it moves?** Measured on the 12 days, bus lines with a recorded time, 15-minute slots with at least 40 lines: a route's median delay changes by a median of 54 s (p90 171 s) from one slot to the next, and by 51 s (p90 164 s) between the same slot on tune and test days. So neighbouring quarter-hours differ about as much as one week from the next. There is a drift at the rush-hour edges: delay grows by 20 to 35 s per quarter-hour as the morning and evening rush begin, and falls by 15 to 44 s per quarter-hour from 17:45 to 18:45. The second run moves each trip's delay by that drift. On the test days it gives −0.010 min (stop rule), −0.019 (station rule) and −0.004 (no vehicle limits), against −0.008, −0.022 and −0.017 with the recorded delay kept.
 
@@ -123,4 +138,4 @@ So the gain is not a route's typical lateness. A search that sees only the timet
 
 Broken down by hub: [Minneapolis, per hub](hubs-minneapolis.md). The single-trip gain is spread thinly over most hubs; one hub saves a minute.
 
-**Reading.** For Minneapolis on these dates, single-trip moves of up to 3 minutes, with no vehicle limits, gain at most 0.11 minutes per connection on days the search had not seen (0.18 with positions mixed in), and cut missed connections by at most 0.14 points. That is below the bar (0.25 min, or 1 point fewer misses). Stranded riders fall in every run. The vehicle rule was not added, and Boston and New York were not run.
+**Reading.** For Minneapolis on these dates, single-trip moves of up to 3 minutes, with no vehicle limits, gain at most 0.11 minutes per connection on days the search had not seen (0.18 with positions mixed in), and cut missed connections by at most 0.14 points. That is below the bar (0.25 min, or 1 point fewer misses). Stranded riders fall in every run on real delays, and rise when the search sees the timetable alone. The vehicle rule was not added, and Boston and New York were not run.

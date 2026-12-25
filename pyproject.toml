@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rotr"
-version = "0.6.0"
-description = "Route Offset Transfer Retimer: turn a transit network's recorded delays into a common event log, then retime routes to cut transfer waits."
+version = "0.6.1"
+description = "Route Offset Transfer Retimer: measure how long riders wait at transit transfers, retime routes, and test the result on unseen days."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
