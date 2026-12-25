@@ -1,8 +1,11 @@
 package wait
 
 import (
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -75,5 +78,31 @@ func TestNeverPairs(t *testing.T) {
 	}
 	if near("a", "b") || !near("b", "a") || !near("a", "a") {
 		t.Errorf("a to b %v, b to a %v, a to a %v; want only a to b left out", near("a", "b"), near("b", "a"), near("a", "a"))
+	}
+}
+
+// Stops within the radius are found whatever the radius and latitude: every pair of a 15 by 15 lattice,
+// 100 m apart, against a check of all pairs.
+func TestRadius(t *testing.T) {
+	for _, x := range []struct{ lat, radius float64 }{{45, 250}, {45, 1000}, {60, 250}, {-33, 700}} {
+		var b strings.Builder
+		for i := range 15 * 15 {
+			fmt.Fprintf(&b, "s%d,s,%f,%f,\n", i, x.lat+float64(i/15)*0.0009, 10+float64(i%15)*0.0009/math.Cos(x.lat*math.Pi/180))
+		}
+		s := Default
+		s.Radius = x.radius
+		c := NewCalc(feed(t, b.String(), ""), s)
+		want, got := 0, 0
+		for i := range int32(15 * 15) {
+			got += len(c.near[i])
+			for j := range int32(15 * 15) {
+				if c.dist(i, j) <= x.radius {
+					want++
+				}
+			}
+		}
+		if got != want {
+			t.Errorf("latitude %.0f, radius %.0f m: %d pairs, want %d", x.lat, x.radius, got, want)
+		}
 	}
 }

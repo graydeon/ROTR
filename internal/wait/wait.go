@@ -260,9 +260,12 @@ func (c *Calc) neighbours(never map[[2]int32]bool) {
 			continue
 		}
 		g := cell(s)
-		for dx := -1; dx <= 1; dx++ {
-			for dy := -1; dy <= 1; dy++ {
-				for _, j := range grid[[2]int{g[0] + dx, g[1] + dy}] {
+		// cells to look at each way: 1 at the default radius, more for a larger one or, east and west, far north
+		ny := int(c.S.Radius/(111195.0/400)) + 1
+		nx := int(c.S.Radius/(111195.0/300*0.99*max(0.01, math.Cos(s.Lat*math.Pi/180)))) + 1
+		for dy := -ny; dy <= ny; dy++ {
+			for dx := -nx; dx <= nx; dx++ {
+				for _, j := range grid[[2]int{g[0] + dy, g[1] + dx}] {
 					if !never[[2]int32{int32(i), j}] && c.dist(int32(i), j) <= c.S.Radius {
 						c.near[int32(i)] = append(c.near[int32(i)], link{j, c.walk(int32(i), j)})
 					}
