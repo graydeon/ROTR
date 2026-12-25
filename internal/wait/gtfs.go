@@ -148,7 +148,9 @@ func ReadTimetables(paths []string) (*Timetable, error) {
 	tt := &Timetable{Stops: map[string]*Stop{}, RouteType: map[string]string{}, Hubs: map[string]bool{}}
 	seen := map[Transfer]bool{}
 	for _, p := range paths {
+		n := 0
 		err := readCSV(p, "stops.txt", []string{"stop_id", "stop_name", "stop_lat", "stop_lon", "parent_station"}, func(r []string) {
+			n++
 			if tt.Stops[r[0]] != nil {
 				return
 			}
@@ -161,6 +163,9 @@ func ReadTimetables(paths []string) (*Timetable, error) {
 		})
 		if err != nil {
 			return nil, err
+		}
+		if n == 0 {
+			return nil, fmt.Errorf("%s: no stops; a timetable is a zip or folder with stops.txt at its top level", p)
 		}
 		err = readCSV(p, "routes.txt", []string{"route_id", "route_type"}, func(r []string) {
 			if _, ok := tt.RouteType[r[0]]; !ok {

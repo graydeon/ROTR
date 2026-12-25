@@ -92,6 +92,9 @@ func OpenLog(path string) (*LogReader, error) {
 	lr := &LogReader{name: path, sc: bufio.NewScanner(r), c: f, col: map[string]int{}}
 	lr.sc.Buffer(make([]byte, 1<<20), 1<<20)
 	if !lr.sc.Scan() {
+		if err := lr.sc.Err(); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
 		return nil, fmt.Errorf("%s: empty", path)
 	}
 	for i, h := range strings.Split(lr.sc.Text(), "\t") {
@@ -104,6 +107,9 @@ func OpenLog(path string) (*LogReader, error) {
 		}
 	}
 	lr.advance()
+	if err := lr.sc.Err(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	return lr, nil
 }
 
