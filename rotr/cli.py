@@ -11,14 +11,16 @@ from . import __version__, boston, feed
 
 def days(args):
     """['2026-11-16..2026-11-18', '2026-11-20'] -> ['20261116', '20261117', '20261118', '20261120']"""
-    out = []
+    out = set()  # a day named twice is written once
     for a in args:
         lo, _, hi = a.partition("..")
         d, end = datetime.date.fromisoformat(lo), datetime.date.fromisoformat(hi or lo)
+        if end < d:
+            sys.exit(f"rotr feed: {a}: the range ends before it starts")
         while d <= end:
-            out.append(d.strftime("%Y%m%d"))
+            out.add(d.strftime("%Y%m%d"))
             d += datetime.timedelta(1)
-    return out
+    return sorted(out)
 
 
 @contextlib.contextmanager

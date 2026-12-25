@@ -63,5 +63,13 @@ class OldLog(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(tmp)), ["log.tsv", "log.tsv.gz"])
 
 
+class Days(unittest.TestCase):
+    def test_days(self):
+        self.assertEqual(cli.days(["2026-11-29..2026-12-01", "2026-11-30", "2026-11-28"]),
+                         ["20261128", "20261129", "20261130", "20261201"])
+        with self.assertRaisesRegex(SystemExit, "ends before it starts"):
+            cli.days(["2026-11-20..2026-11-16"])
+
+
 if __name__ == "__main__":
     unittest.main()
