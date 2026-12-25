@@ -27,6 +27,7 @@ type Problem struct {
 	// promised at no shift; departures of a neighbouring period move with it in the tables (the
 	// report shifts every line by its own trip's offset).
 	Periods bool
+	lo      []int // least offset of each variable: -M, or less room before a trip would start before 0:00
 	base    map[string]int32
 	by      [][]int32 // pairs touching each variable
 	out     [][]edge  // x[a] - x[to] <= s
@@ -186,7 +187,17 @@ func (p *Problem) vehicles(bs []*Blocks, v map[string]int32, minLayover int32) {
 	n := len(p.Names)
 	p.out, p.in = make([][]edge, n), make([][]edge, n)
 	best := map[[2]int32]int{}
+	p.lo = make([]int, n)
+	for i := range p.lo {
+		p.lo[i] = -p.M
+	}
 	for _, b := range bs {
+		for _, t := range b.Trips { // a timetable has no times before 0:00
+			if t.Start != None {
+				i := v[t.Route]
+				p.lo[i] = max(p.lo[i], -int(t.Early/60))
+			}
+		}
 		for _, h := range b.Handoffs {
 			a, c := v[b.Trips[h.A].Route], v[b.Trips[h.B].Route]
 			if a == c {
@@ -223,6 +234,14 @@ func (p *Problem) index() {
 	}
 }
 
+// least is the furthest variable r may move earlier.
+func (p *Problem) least(r int32) int {
+	if p.lo == nil {
+		return -p.M
+	}
+	return p.lo[r]
+}
+
 func at(x []int, a int32) int {
 	if a < 0 {
 		return 0
@@ -246,7 +265,7 @@ func (p *Problem) Score(x []int) int64 {
 // Feasible checks x against every vehicle constraint and the offset bound.
 func (p *Problem) Feasible(x []int) bool {
 	for a, es := range p.out {
-		if x[a] < -p.M || x[a] > p.M {
+		if x[a] < p.least(int32(a)) || x[a] > p.M {
 			return false
 		}
 		for _, e := range es {
@@ -260,7 +279,7 @@ func (p *Problem) Feasible(x []int) bool {
 
 // Range is how far route r can move with every other route held where x has it.
 func (p *Problem) Range(x []int, r int32) (lo, hi int) {
-	lo, hi = -p.M, p.M
+	lo, hi = p.least(r), p.M
 	for _, e := range p.out[r] {
 		hi = min(hi, x[e.to]+e.s)
 	}
@@ -272,7 +291,7 @@ func (p *Problem) Range(x []int, r int32) (lo, hi int) {
 
 // Move sets route r to v and pushes every route the vehicle constraints force along, each by the
 // least it must. It returns the routes that change and their new offsets, or false if some route
-// would leave [-M, M]. With alone set, any forced push fails the move.
+// would leave [-M, M] or start a trip before 0:00. With alone set, any forced push fails the move.
 type change struct {
 	r    int32
 	v    int
@@ -281,7 +300,7 @@ type change struct {
 
 func (p *Problem) push(x []int, r int32, v int, alone bool, buf []change) ([]change, bool) {
 	buf = buf[:0]
-	if v < -p.M || v > p.M {
+	if v < p.least(r) || v > p.M {
 		return buf, false
 	}
 	buf = append(buf, change{r, v, x[r]})
@@ -303,7 +322,7 @@ func (p *Problem) push(x []int, r int32, v int, alone bool, buf []change) ([]cha
 		for _, e := range p.in[u] { // x[from] - x[u] <= s
 			if !fail && x[e.to]-x[u] > e.s {
 				nv := x[u] + e.s
-				if alone || nv < -p.M || p.held(e.to) {
+				if alone || nv < p.least(e.to) || p.held(e.to) {
 					fail = true
 					break
 				}
@@ -391,7 +410,7 @@ func (p *Problem) Descent(x []int, alone bool) int {
 				continue
 			}
 			bestV, bestD := x[r], int64(0)
-			for v := -p.M; v <= p.M; v++ {
+			for v := p.least(r); v <= p.M; v++ {
 				if v == x[r] {
 					continue
 				}
@@ -512,7 +531,7 @@ func (p *Problem) Restrict(keep map[int32]bool) *Problem {
 //	m M
 //	var I NAME FREE     one per route, in index order; FREE false: held at zero
 //	pair A B v0 v1 ...  seconds waited for x[A]-x[B] = -2M..2M; -1 is fixed at zero
-//	le A B S            x[A] - x[B] <= S
+//	le A B S            x[A] - x[B] <= S; A -1 is zero
 //	fixed SECONDS
 func (p *Problem) Export(w io.Writer) {
 	fmt.Fprintf(w, "m %d\n", p.M)
@@ -526,6 +545,11 @@ func (p *Problem) Export(w io.Writer) {
 			fmt.Fprintf(w, " %d", v)
 		}
 		fmt.Fprintln(w)
+	}
+	for i := range p.Names {
+		if v := p.least(int32(i)); v > -p.M {
+			fmt.Fprintf(w, "le -1 %d %d\n", i, -v)
+		}
 	}
 	for a, es := range p.out {
 		for _, e := range es {

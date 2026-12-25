@@ -99,6 +99,32 @@ func TestPush(t *testing.T) {
 	}
 }
 
+// A route whose first trip leaves at 0:04 can move 4 minutes earlier, not 15: a timetable has no times
+// before 0:00. Routes pushed along are held to the same.
+func TestBeforeMidnight(t *testing.T) {
+	b := &Blocks{Trips: []BusTrip{
+		{ID: "n", Route: "N", Start: 5 * 60, Early: 4 * 60, End: 30 * 60},
+		{ID: "o", Route: "O", Start: 40 * 60, Early: 40 * 60, End: 60 * 60},
+	}, Handoffs: []Handoff{{A: 0, B: 1, Gap: 600, SameStop: true}}} // x[N]-x[O] <= 7
+	p := NewProblem(&DayData{}, NewNames(), b, 180, 15, 3600)
+	if lo, hi := p.Range([]int{0, 0}, 0); lo != -4 || hi != 7 {
+		t.Errorf("N may move %d to %d, want -4 to 7", lo, hi)
+	}
+	for _, c := range []struct {
+		r  int32
+		v  int
+		ok bool
+	}{{0, -4, true}, {0, -5, false}, {1, -11, true}, {1, -12, false}} {
+		x := []int{0, 0}
+		if _, ok := p.push(x, c.r, c.v, false, nil); ok != c.ok {
+			t.Errorf("move %s to %d: ok %v, want %v", p.Names[c.r], c.v, ok, c.ok)
+		}
+	}
+	if p.Feasible([]int{-5, 0}) || !p.Feasible([]int{-4, 0}) {
+		t.Error("Feasible does not hold N to 4 minutes earlier")
+	}
+}
+
 // With street connections on, the optimizer sees the same connections the calculator counts:
 // every station one as before, and as many eligible street ones as the calculator's street tier.
 // testdata/msp: Minneapolis routes 2 and 5 (crossing at Franklin and Chicago), 16:00 to 16:30 on

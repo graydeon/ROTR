@@ -14,6 +14,7 @@ type BusTrip struct {
 	Dir              int8
 	First, Last      string // stop ids where the trip starts and ends
 	Start, End       int32  // first scheduled departure, last scheduled arrival, seconds of the service day
+	Early            int32  // its earliest time: the first arrival, if that is before Start
 }
 
 // Handoff is one vehicle going from trip A straight to trip B of the same block.
@@ -100,6 +101,10 @@ func ReadBlocks(feed, date string) (*Blocks, error) {
 		t := &b.Trips[i]
 		if seq < firstSeq[i] {
 			firstSeq[i], t.First, t.Start = seq, r[3], hms(r[2])
+			t.Early = t.Start
+			if a := hms(r[1]); a != None {
+				t.Early = min(t.Early, a)
+			}
 		}
 		if seq > lastSeq[i] {
 			lastSeq[i], t.Last, t.End = seq, r[3], hms(r[1])
