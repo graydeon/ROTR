@@ -163,7 +163,9 @@ def trip_lines(trip, rows):
     off = []
     i = 0
     for r in rows:
-        j = next((k for k in range(i, len(stops)) if stops[k][1] == r.stop), None)
+        # a trip may visit a stop twice: the visit whose timetable time is nearest the one recorded
+        j = min((k for k in range(i, len(stops)) if stops[k][1] == r.stop), default=None, key=lambda k: min(
+            (abs(t - r.sched) for t in stops[k][2:] if t is not None), default=TOLERANCE))
         if j is None:
             off.append(r)
             continue
@@ -174,13 +176,15 @@ def trip_lines(trip, rows):
         if r and r.actual is not None:
             sched = stops[k][2] if r.point == "Endpoint" else stops[k][3]
             delay[k] = r.actual - (sched if sched is not None else r.sched)
-    measured = [k for k, x in enumerate(delay) if x is not None]
+    time = [dep if dep is not None else arr for _, _, arr, dep in stops]  # None: the timetable gives the stop no time
+    measured = [k for k, x in enumerate(delay) if x is not None and time[k] is not None]
     est = {}
     for a, b in zip(measured, measured[1:]):
-        ta, tb = stops[a][3] or stops[a][2], stops[b][3] or stops[b][2]
+        ta, tb = time[a], time[b]
         for k in range(a + 1, b):
-            tk = stops[k][3] or stops[k][2]
-            f = (tk - ta) / (tb - ta) if tb != ta else 0
+            if time[k] is None or delay[k] is not None:
+                continue
+            f = (time[k] - ta) / (tb - ta) if tb != ta else 0
             est[k] = round(delay[a] + f * (delay[b] - delay[a]))
     out = []
     for k, (seq, stop, arr, dep) in enumerate(stops):

@@ -10,6 +10,7 @@ Run: python -m unittest discover tests
 import csv
 import io
 import os
+import types
 import unittest
 
 from rotr import boston
@@ -87,6 +88,28 @@ class RouteDay(unittest.TestCase):
         self.assertEqual(len(fake), rows)
         self.assertTrue(all(x["trip"] == "" for x in fake))
         self.assertEqual(self.n["why_no_match"], 1)
+
+
+class TripLines(unittest.TestCase):
+    """A loop A B C B D made up here, five minutes between stops from 10:00."""
+
+    def lines(self, times, seen):
+        trip = types.SimpleNamespace(stops=[(i + 1, s, t, t) for i, (s, t) in enumerate(zip("ABCBD", times))])
+        rows = [boston.Obs(i, s, "Midpoint", sched, act, "r", "d") for i, (s, sched, act) in enumerate(seen)]
+        out, off = boston.trip_lines(trip, rows)
+        self.assertEqual(off, [])
+        return [(x[0], x[5], x[6]) for x in out]
+
+    def test_second_visit_of_a_stop(self):
+        # exactly on time, and the first B is not recorded
+        got = self.lines([0, 300, 600, 900, 1200], [("A", 0, 0), ("B", 900, 900), ("D", 1200, 1200)])
+        self.assertEqual(got, [("A", 0, "measured"), ("B", 300, "estimated"), ("C", 600, "estimated"),
+                               ("B", 900, "measured"), ("D", 1200, "measured")])
+
+    def test_stop_without_a_time(self):
+        got = self.lines([0, 300, None, 900, 1200], [("A", 0, 60), ("D", 1200, 1260)])
+        self.assertEqual(got, [("A", 60, "measured"), ("B", 360, "estimated"), ("C", None, "missing"),
+                               ("B", 960, "estimated"), ("D", 1260, "measured")])
 
 
 if __name__ == "__main__":
