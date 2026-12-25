@@ -1,5 +1,6 @@
 """rotr command line."""
 import argparse
+import contextlib
 import datetime
 import gzip
 import os
@@ -18,6 +19,22 @@ def days(args):
             out.append(d.strftime("%Y%m%d"))
             d += datetime.timedelta(1)
     return out
+
+
+@contextlib.contextmanager
+def writing(path):
+    """path open for text, .gz compressed. A file is written under another name and renamed when complete,
+    so a run that fails leaves an earlier log as it was; a pipe or device is written straight."""
+    part = path if os.path.exists(path) and not os.path.isfile(path) else f"{path}.{os.getpid()}.part"
+    try:
+        with (gzip.open if path.endswith(".gz") else open)(part, "wt", encoding="utf-8", newline="") as out:
+            yield out
+        if part != path:
+            os.replace(part, path)
+    except BaseException:
+        if part != path and os.path.exists(part):
+            os.remove(part)
+        raise
 
 
 def main(argv=None):
@@ -66,15 +83,9 @@ def main(argv=None):
     if a.out == "-":
         n = go(sys.stdout)
     else:
-        opener = gzip.open if a.out.endswith(".gz") else open
         try:
-            with opener(a.out, "wt", encoding="utf-8", newline="") as out:
-                try:
-                    n = go(out)
-                except BaseException:
-                    if os.path.isfile(a.out):  # half a log reads like a whole one; /dev/null is not a file
-                        os.remove(a.out)
-                    raise
+            with writing(a.out) as out:
+                n = go(out)
         except OSError as e:
             sys.exit(f"rotr: {e}")
     print(mod.summary(n), file=sys.stderr)

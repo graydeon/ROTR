@@ -1,4 +1,5 @@
 import contextlib
+import gzip
 import io
 import os
 import sys
@@ -7,7 +8,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from rotr import boston, cli  # noqa: E402
+from rotr import boston, cli, feed  # noqa: E402
 
 
 class Failures(unittest.TestCase):
@@ -34,6 +35,32 @@ class Failures(unittest.TestCase):
     def test_no_network(self):
         with mock.patch.object(boston, "run", side_effect=OSError("no route to host")):
             self.assertIn("no route to host", self.fails("boston", __file__))
+
+
+class OldLog(unittest.TestCase):
+    def test_failed_run_keeps_the_old_log(self):
+        def run(agency, dates, out, cache, positions=False):
+            out.write("half")
+            if fail:
+                raise OSError("connection lost")
+            return {}
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, op in (("log.tsv", open), ("log.tsv.gz", gzip.open)):
+                path = os.path.join(tmp, name)
+                with op(path, "wt") as f:
+                    f.write("old")
+                args = ["feed", "minneapolis", "2026-11-18", "-o", path, "--cache", tmp]
+                with mock.patch.object(feed, "run", run), mock.patch.object(feed, "summary", lambda n: ""), \
+                        mock.patch.dict(sys.modules, {"pyarrow": sys}), contextlib.redirect_stderr(io.StringIO()):
+                    fail = True
+                    self.assertRaises(SystemExit, cli.main, args)
+                    with op(path, "rt") as f:
+                        self.assertEqual(f.read(), "old")
+                    fail = False
+                    cli.main(args)
+                    with op(path, "rt") as f:
+                        self.assertEqual(f.read(), "half")
+            self.assertEqual(sorted(os.listdir(tmp)), ["log.tsv", "log.tsv.gz"])
 
 
 if __name__ == "__main__":
