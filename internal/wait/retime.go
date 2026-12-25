@@ -11,8 +11,22 @@ import (
 
 // Retime copies the feed zip at src to dst with every stop time of the trips in only moved by
 // off[route] seconds. Trips of other service days keep their times: their vehicle blocks were not
-// checked. Every other file is copied byte for byte. It returns the stop times moved.
+// checked. Every other file is copied byte for byte. It returns the stop times moved. dst is written
+// under another name first, so a failure leaves nothing there and src may be dst.
 func Retime(src, dst string, off map[string]int32, only map[string]bool) (int, error) {
+	tmp := dst + ".part"
+	moved, err := retime(src, tmp, off, only)
+	if err == nil {
+		err = os.Rename(tmp, dst)
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return 0, err
+	}
+	return moved, nil
+}
+
+func retime(src, dst string, off map[string]int32, only map[string]bool) (int, error) {
 	route := map[string]string{}
 	if err := readCSV(src, "trips.txt", []string{"trip_id", "route_id"}, func(r []string) {
 		if only[r[0]] {
@@ -30,6 +44,7 @@ func Retime(src, dst string, off map[string]int32, only map[string]bool) (int, e
 	if err != nil {
 		return 0, err
 	}
+	defer f.Close() // on an error; the last line closes it otherwise
 	zw := zip.NewWriter(f)
 	moved := 0
 	for _, zf := range z.File {
