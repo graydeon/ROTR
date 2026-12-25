@@ -228,8 +228,9 @@ def fetch(url, cache, refresh=False):
     if refresh or not os.path.exists(path):
         os.makedirs(cache, exist_ok=True)
         print(f"fetching {url}", file=sys.stderr)
-        urllib.request.urlretrieve(url, path + ".part")
-        os.replace(path + ".part", path)
+        part = f"{path}.{os.getpid()}.part"  # its own name: another run may be fetching the same file
+        urllib.request.urlretrieve(url, part)
+        os.replace(part, path)
     return path
 
 

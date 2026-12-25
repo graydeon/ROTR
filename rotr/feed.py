@@ -34,6 +34,7 @@ LATE = 60  # seconds a stop's last prediction may lie after it was last seen and
 QUALITY = "predicted"  # a time worked out from live predictions, not a recorded one
 POSITIONED = "positioned"  # first vehicle position within NEAR m of the stop: its own label, never mixed with predicted
 NEAR = 50  # metres
+LATEST = 7  # days after which a day file the archive does not have is taken as never coming
 
 # feed: (agency_id, system_id prefix) in the inventory; schedules: timetable URLs as the archive names them
 AGENCIES = {
@@ -55,20 +56,32 @@ SKIPPED, NO_DATA, CANCELED = 1, 2, 3  # GTFS-realtime StopTimeUpdate / TripDescr
 Seen = collections.namedtuple("Seen", "route direction stops last vehicle canceled")
 
 
-def get(url, path, refresh=False):
-    """Download url to path once. Returns path, or None if the server has no such file."""
+def written_since(path, day, days):
+    """True if the file at path was written at least `days` days after the UTC date `day` (YYYY-MM-DD) began."""
+    begins = datetime.datetime.fromisoformat(day).replace(tzinfo=datetime.timezone.utc).timestamp()
+    return os.path.getmtime(path) >= begins + days * 86400
+
+
+def get(url, path, refresh=False, day=None):
+    """Download url to path once. Returns path, or None if the server has no such file.
+    day (YYYY-MM-DD): the UTC date the file holds. That it is missing is remembered only when seen LATEST
+    days on or later, since the archive may still publish it."""
     if os.path.exists(path) and not refresh:
         return path
-    if os.path.exists(path + ".404") and not refresh:
+    if os.path.exists(path + ".404") and not refresh and (day is None or written_since(path + ".404", day, LATEST)):
         return None
     os.makedirs(os.path.dirname(path), exist_ok=True)
     print(f"fetching {url}", file=sys.stderr)
+    part = f"{path}.{os.getpid()}.part"  # its own name: another run may be fetching the same file
     for attempt in range(4):
         try:
-            with urllib.request.urlopen(url, timeout=60) as r, open(path + ".part", "wb") as f:
+            with urllib.request.urlopen(url, timeout=60) as r, open(part, "wb") as f:
                 while chunk := r.read(1 << 20):
                     f.write(chunk)
-            os.replace(path + ".part", path)
+                size = r.headers["Content-Length"]
+                if size and f.tell() != int(size):
+                    raise OSError(f"{url}: got {f.tell()} of {size} bytes")
+            os.replace(part, path)
             return path
         except urllib.error.HTTPError as e:
             if e.code == 404:
@@ -83,12 +96,14 @@ def get(url, path, refresh=False):
 
 
 def index(name, cache, need=None):
-    """inventory.json or schedules.json, downloaded again when it does not reach the date `need`."""
+    """inventory.json or schedules.json, downloaded again when it does not reach the date `need`: the
+    inventory by its own dates, the schedules (which may not change for weeks) by when they were fetched."""
     path = os.path.join(cache, name)
     get(f"{ROOT}/{name}", path)
     with open(path) as f:
         data = json.load(f)
-    if need and name == "inventory.json" and max(x["date_max"] for x in data) < need:
+    if need and (max(x["date_max"] for x in data) < need if name == "inventory.json"
+                 else not written_since(path, need, 2)):  # timetable_version looks at the day after too
         get(f"{ROOT}/{name}", path, refresh=True)
         with open(path) as f:
             data = json.load(f)
@@ -299,7 +314,7 @@ def run(agency, dates, out, cache, positions=False):
     cfg = AGENCIES[agency]
     n = collections.Counter()
     inv = index("inventory.json", cache, need=iso(max(dates)))
-    sched = index("schedules.json", cache)
+    sched = index("schedules.json", cache, need=iso(max(dates)))
     tu = feeds(inv, cfg, "trip_updates")
     vp = feeds(inv, cfg, "vehicle_positions") if positions else []
     if positions and not vp:
@@ -323,7 +338,7 @@ def run(agency, dates, out, cache, positions=False):
         for f in tu:
             for day in utc_days(date, cfg["tz"]):
                 p = get(f"{ROOT}/trip_updates/date={day}/base64url={f['base64url']}/data.parquet",
-                        os.path.join(cache, "rt", "trip_updates", day, f["base64url"] + ".parquet"))
+                        os.path.join(cache, "rt", "trip_updates", day, f["base64url"] + ".parquet"), day=day)
                 if p:
                     paths.append(p)
                 else:
@@ -333,7 +348,7 @@ def run(agency, dates, out, cache, positions=False):
         if vp:
             vpaths = [p for f in vp for day in utc_days(date, cfg["tz"]) if (p := get(
                 f"{ROOT}/vehicle_positions/date={day}/base64url={f['base64url']}/data.parquet",
-                os.path.join(cache, "rt", "vehicle_positions", day, f["base64url"] + ".parquet")))]
+                os.path.join(cache, "rt", "vehicle_positions", day, f["base64url"] + ".parquet"), day=day))]
             near = first_near(vpaths, date, {s: (float(la), float(lo)) for s, la, lo in read(
                 folder, "stops.txt", "stop_id", "stop_lat", "stop_lon") if la and lo}, n)
         on = tt.on[date]
