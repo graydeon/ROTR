@@ -84,22 +84,24 @@ func NewCalc(tt *Timetable, s Settings) *Calc {
 	for _, id := range tt.Order {
 		c.station = append(c.station, c.stationOf(id))
 	}
-	never := map[[2]int32]bool{}
-	for _, t := range tt.Transfers {
-		a, ok1 := c.StopNs.Lookup(t.From)
-		b, ok2 := c.StopNs.Lookup(t.To)
-		if !ok1 || !ok2 {
-			continue
+	byStation := map[string][]int32{}
+	for i, id := range tt.Order {
+		if s := tt.Stops[id]; s.Parent != "" {
+			byStation[s.Parent] = append(byStation[s.Parent], int32(i))
 		}
+	}
+	rows := c.stopPairs(tt.Transfers, byStation)
+	never := map[[2]int32]bool{}
+	for _, r := range rows {
 		switch {
-		case t.Type == 3:
-			never[[2]int32{a, b}] = true
-		case t.Type <= 2:
-			if t.MinTime >= 0 {
-				c.minTime[[2]int32{a, b}] = int32(t.MinTime)
+		case r.Type == 3:
+			never[r.pair] = true
+		case r.Type <= 2:
+			if r.MinTime >= 0 {
+				c.minTime[r.pair] = int32(r.MinTime)
 			}
-			if t.MinWalk >= 0 {
-				c.minWalk[[2]int32{a, b}] = int32(t.MinWalk)
+			if r.MinWalk >= 0 {
+				c.minWalk[r.pair] = int32(r.MinWalk)
 			}
 		}
 	}
@@ -111,12 +113,6 @@ func NewCalc(tt *Timetable, s Settings) *Calc {
 		pair[[2]int32{a, b}] = true
 		c.links[a] = append(c.links[a], link{b, c.walk(a, b)})
 	}
-	byStation := map[string][]int32{}
-	for i, id := range tt.Order {
-		if s := tt.Stops[id]; s.Parent != "" {
-			byStation[s.Parent] = append(byStation[s.Parent], int32(i))
-		}
-	}
 	for _, id := range tt.Order { // in file order, so links are built the same way every run
 		s := tt.Stops[id]
 		if s.Parent == "" {
@@ -127,11 +123,9 @@ func NewCalc(tt *Timetable, s Settings) *Calc {
 			add(a, b)
 		}
 	}
-	for _, t := range tt.Transfers {
-		a, ok1 := c.StopNs.Lookup(t.From)
-		b, ok2 := c.StopNs.Lookup(t.To)
-		if ok1 && ok2 && t.Type <= 2 {
-			add(a, b)
+	for _, r := range rows {
+		if r.Type <= 2 {
+			add(r.pair[0], r.pair[1])
 		}
 	}
 	c.neighbours()
@@ -151,6 +145,49 @@ func NewCalc(tt *Timetable, s Settings) *Calc {
 	}
 	c.HubStops, c.HubFeeds = len(tt.Hubs), tt.HubFeeds
 	return c
+}
+
+// pairRow is a transfers.txt row for one pair of stops.
+type pairRow struct {
+	Transfer
+	pair [2]int32
+	wide int // how many of its ends name a station
+}
+
+// stopPairs turns transfers.txt into rows between stops, in file order. A row that names a station
+// holds for every stop of the station (New York names stations at both ends of every row), except
+// for a pair of stops that a row naming fewer stations gives.
+func (c *Calc) stopPairs(ts []Transfer, byStation map[string][]int32) []pairRow {
+	ends := func(id string) ([]int32, int) {
+		if kids := byStation[id]; len(kids) > 0 {
+			return kids, 1
+		}
+		if v, ok := c.StopNs.Lookup(id); ok {
+			return []int32{v}, 0
+		}
+		return nil, 0
+	}
+	var all, out []pairRow
+	least := map[[2]int32]int{}
+	for _, t := range ts {
+		as, wa := ends(t.From)
+		bs, wb := ends(t.To)
+		for _, a := range as {
+			for _, b := range bs {
+				r := pairRow{t, [2]int32{a, b}, wa + wb}
+				if w, ok := least[r.pair]; !ok || r.wide < w {
+					least[r.pair] = r.wide
+				}
+				all = append(all, r)
+			}
+		}
+	}
+	for _, r := range all {
+		if r.wide == least[r.pair] {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func (c *Calc) stationOf(id string) int32 {

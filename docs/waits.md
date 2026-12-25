@@ -11,7 +11,7 @@ Give every timetable in force during the period (for stops and `transfers.txt`).
 
 **Which stop pairs are transfers**, in tiers reported apart:
 
-1. Station transfers: stops under one parent station, and stop pairs in `transfers.txt` (not type 3).
+1. Station transfers: stops under one parent station, and stop pairs in `transfers.txt` (not type 3). A row that names a station holds for every stop of the station, unless a row naming the stop itself says otherwise.
 2. Hub transfers, only in a timetable that marks no stations (no parent station holds stops of two or more routes). A hub stop is a rail stop, a stop within 150 m of one, or a timing point (`stop_times.timepoint` = 1) with timing points of two or more routes within 150 m. Hub stops within 150 m of each other are linked. Boston's timetable marks stations, so it has none; Minneapolis has 726 hub stops, New York's bus timetable 2,154 (by timing points alone: the subway is a separate timetable).
 3. Street transfers: stops of different routes within 250 m, reduced by a corridor rule. For each pair of route patterns (the longest trip of each route and direction that day), the stops of one with a stop of the other nearby form runs. A run of three or more stops keeps its first and last stop; a run of one or two keeps its closest pair. Pairs the station or hub tier already links are left to it. Most Boston bus times on the street are estimated between timing stops, so this tier is the weaker one.
 
