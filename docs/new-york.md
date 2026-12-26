@@ -38,13 +38,15 @@ Every day of November 2026. Station transfers are subway to subway (no bus stop 
 
 | | Station | Hub (bus) | Street |
 |---|---|---|---|
-| Connections with predicted times | 3,839,152 (30.5% of scheduled) | 22,988,401 (50.4%) | 76,476,140 (44.3%) |
-| Scheduled wait | 5.34 min | 10.67 min | 10.46 min |
-| Actual wait | 5.79 min | 11.85 min | 11.68 min |
-| Missed connections | 15.7% | 18.1% | 17.9% |
-| Onto routes every 15 min or less often (every scheduled connection) | 12.4% | 56.1% | 46.6% |
+| Connections with predicted times | 7,263,158 (31.8% of scheduled) | 22,962,634 (50.4%) | 74,085,435 (44.9%) |
+| Scheduled wait | 5.15 min | 10.67 min | 10.64 min |
+| Actual wait | 5.77 min | 11.85 min | 11.89 min |
+| Missed connections | 17.9% | 18.1% | 17.9% |
+| Onto routes every 15 min or less often (every scheduled connection) | 10.5% | 56.1% | 48.4% |
 
-27.6% of scheduled station connections are dropped by the 60-minute limit (Boston: 5.2%). Checked on 18 November: they are onto routes that call at a stop only part of the day, such as late-night locals (2, 4, A, D, E, N), peak-direction expresses (FX, 6X, 7X, Z) and a few W trips. A route seen at a stop that day counts as a possible transfer there, so the share is large; the averages are not affected.
+**Correction (0.6.2):** up to 0.6.1 ROTR ignored New York transfer rules that name a station and lost the direction of trains without a timetable trip, so about half of the subway station connections were missing. The table above is from 0.6.2; the station column read 3,839,152 connections, 5.34 and 5.79 min, 15.7% missed.
+
+19.9% of scheduled station connections are dropped by the 60-minute limit (Boston: 5.2%). Checked on 18 November: they are onto routes that call at a stop only part of the day, such as late-night locals (2, 4, A, D, E, N), peak-direction expresses (FX, 6X, 7X, Z) and a few W trips. A route seen at a stop that day counts as a possible transfer there, so the share is large; the averages are not affected.
 
 Settings as in [waits](waits.md): ready = arrival + walk + 30 s; waits over 60 min dropped.
 
@@ -59,6 +61,6 @@ One offset per bus route, subway fixed, scored on station and street transfers (
 | Missed connections | 18.58% to 18.69% | 18.61% to 18.76% |
 | Stranded riders, six days | 43,133 to 47,298 | 40,750 to 45,687 |
 
-The actual wait leaves stranded riders out. With each counted as a 60-minute wait, the strict timetable saves 0.046 min, not 0.056. It does not meet the [bar](roadmap.md). Scored on all transfers, hub ones too, 0.6.1 saves 0.050 min ([three cities](retiming.md)).
+The actual wait leaves stranded riders out. With each counted as a 60-minute wait, the strict timetable saves 0.046 min, not 0.056. It does not meet the [bar](roadmap.md). The figures of this section are from 0.4.0 and were not run again with the 0.6.2 fixes, which affect them. Scored on all transfers, hub ones too, 0.6.2 saves 0.053 min ([three cities](retiming.md)).
 
 Boston with the same rule and days: -0.11% (strict) and -0.49% (no limits) of scheduled wait.

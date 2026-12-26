@@ -36,12 +36,12 @@ Experiment: `-shift 23,32,9` also moves each listed route (both directions) late
 
 | | Connections | Scheduled | Actual | Difference | Missed | Stranded |
 |---|---|---|---|---|---|---|
-| All | 4,425,655 | 13.29 | 14.17 | +0.88 | 14.2% | 6,826 |
-| Onto routes every 15 min or more | 2,822,512 | 18.14 (p90 38.50) | 19.02 (p90 40.13) | +0.88 | 8.7% | 6,210 |
+| All | 4,415,815 | 13.30 | 14.17 | +0.87 | 14.2% | 6,477 |
+| Onto routes every 15 min or more | 2,816,263 | 18.16 (p90 38.50) | 19.03 (p90 40.13) | +0.87 | 8.6% | 5,863 |
 
-Coverage: of 7,378,341 scheduled station connections, 60.1% are measured and 4.9% touch an estimated time. Not measured: 12.0% have an unobserved feeding vehicle, 17.9% a missing departure that might have come first. 5.2% are dropped by the 60-minute limit.
+Coverage: of 7,378,341 scheduled station connections, 59.9% are measured and 5.0% touch an estimated time. Not measured: 12.0% have an unobserved feeding vehicle, 17.9% a missing departure that might have come first. 5.2% are dropped by the 60-minute limit.
 
-Street transfers, mostly estimated: 6,146,186 connections touching an estimated time, 15.31 scheduled, 16.39 actual (+1.08); 2,145,200 fully measured, 13.63 and 14.66 (+1.03). Of 11,011,896 scheduled street connections, 19.5% are measured.
+Street transfers, mostly estimated: 6,148,694 connections touching an estimated time, 15.31 scheduled, 16.39 actual (+1.08); 2,132,147 fully measured, 13.68 and 14.71 (+1.03). Of 10,979,834 scheduled street connections, 19.5% are measured.
 
 Most waiting, station transfers (connection-hours in November): Nubian, Forest Hills, Malden Center, Sullivan Square, Ruggles, Wellington, Jackson Square, Quincy Center, Ashmont, Harvard.
 
@@ -51,4 +51,4 @@ Checks:
 - `go test ./...` works one hour at Orient Heights by hand (Blue Line onto route 120, 10:00 to 11:00 on 4 November: 9 measured connections, 2 missed) and checks that a missing departure makes a connection unknown, not long.
 - Same input, same output: two runs, and runs with the logs in either order, are identical to the byte.
 
-The connections left out lean toward short waits: the measured set's average scheduled wait is 13.29 min, against 11.99 for every scheduled connection within the limit.
+The connections left out lean toward short waits: the measured set's average scheduled wait is 13.30 min, against 11.99 for every scheduled connection within the limit.

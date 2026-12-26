@@ -46,7 +46,7 @@ Waits as they stand, November 2026, every connection the same:
 | | Times | Transfers shown | With times | Scheduled wait | Actual wait | Missed |
 |---|---|---|---|---|---|---|
 | Boston | recorded | station | 60% | 13.3 min | 14.2 min | 14.2% |
-| New York | predicted | subway station | 31% | 5.3 min | 5.8 min | 15.7% |
+| New York | predicted | subway station | 32% | 5.2 min | 5.8 min | 17.9% |
 | Minneapolis | predicted | hub | 42% | 15.2 min | 15.7 min | 8.0% |
 
 Not like for like: Boston's times are recorded, the others are worked out from live predictions; station, hub and street transfers mean different things in each city's timetable; each city is missing a different share of times ("With times").
@@ -57,21 +57,23 @@ Not like for like: Boston's times are recorded, the others are worked out from l
 
 | Six unseen days | Boston | New York | Minneapolis |
 |---|---|---|---|
-| Actual wait, riders who still catch a vehicle | 13.759 → 13.750 min (−0.010) | 11.203 → 11.153 (−0.050) | 15.555 → 15.513 (−0.042) |
-| Change if each stranded rider counts as a 60-min wait (180-min) | −0.008 (−0.005) | −0.043 (−0.026) | −0.035 (−0.016) |
-| Missed connections | 15.04% → 15.06% | 18.47% → 18.56% | 8.10% → 8.16% |
-| Stranded: no later vehicle that day | 3,296 → 3,343 | 48,726 → 52,099 | 5,261 → 5,633 |
+| Actual wait, riders who still catch a vehicle | 13.780 → 13.771 min (−0.010) | 11.146 → 11.093 (−0.053) | 15.555 → 15.513 (−0.042) |
+| Change if each stranded rider counts as a 60-min wait (180-min) | −0.008 (−0.005) | −0.046 (−0.030) | −0.035 (−0.016) |
+| Missed connections | 14.93% → 14.95% | 18.59% → 18.69% | 8.10% → 8.16% |
+| Stranded: no later vehicle that day | 2,511 → 2,558 | 49,253 → 52,511 | 5,261 → 5,633 |
 | Unseen days with a lower actual wait | 6 of 6 | 6 of 6 | 6 of 6 |
-| Connections with times, scored | 1.6 M of 4.3 M (38%) | 23.8 M of 47.3 M (50%) | 2.4 M of 4.5 M (52%) |
+| Connections with times, scored | 1.6 M of 4.2 M (38%) | 24.1 M of 47.9 M (50%) | 2.4 M of 4.5 M (52%) |
 | Scheduled wait, all connections (not an unseen test) | −0.11% | −0.23% | −0.77% |
 | Bar: −0.25 min, or 1 point fewer missed, and no more stranded | not met | not met | not met |
 
 The scheduled row is not a test on unseen days: both halves run essentially the same timetable, so only the actual rows are.
 
+**Correction (0.6.2):** earlier New York figures left out about half of the subway station connections, because ROTR ignored transfer rules that name a station and lost the direction of trains without a timetable trip. Missed subway connections are 17.9%, not 15.7%. Boston's figures moved slightly with other fixes. The held-out conclusions did not change.
+
 **What works**
 
 - The vehicle rule: in the retimed timetable every bus can still reach its next trip, checked on every handoff.
-- The average actual wait falls on every unseen day in all three cities, by half a second to 3 seconds a connection.
+- The average actual wait falls on every unseen day in all three cities, by up to 4 seconds a connection.
 - Holding buses for late riders cuts missed connections. In Minneapolis, on 19 unseen days, a learned rule (up to 180 s, live predictions only) took hub misses from 8.2% to 7.0% and passed the city bar, which counts connections.
 
 **Where it stops**
@@ -127,7 +129,7 @@ The last line prints the unseen days of the [held-out results](#held-out-results
 | | Actual wait | Missed | Stranded | Download | Time | Peak memory |
 |---|---|---|---|---|---|---|
 | Boston | −0.010 min | +0.02 points | +47 | 0.6 GB | 6 min | 2 GB |
-| New York | −0.050 min | +0.09 points | +3,373 | 30 GB | 42 min | 14 GB |
+| New York | −0.053 min | +0.10 points | +3,258 | 30 GB | 42 min | 14 GB |
 | Minneapolis | −0.042 min | +0.06 points | +372 | 9 GB | 16 min | 3 GB |
 
 Time and memory were measured on an 8-core Ryzen 7 2700X with the files already downloaded; add the download time.

@@ -40,18 +40,18 @@ MobilityData's validator (9.0.1) gives both retimed zips exactly the notices and
 
 Reading: the scheduled gain is about 1.4 seconds per connection. On measured connections, real delays shrink it to about half a second. The day-by-day changes run from −0.020 to +0.004 min.
 
-**Three cities, every kind of transfer.** The same days, search and strict vehicle rule (`-hub -street`, 0.6.1). Unseen days:
+**Three cities, every kind of transfer.** The same days, search and strict vehicle rule (`-hub -street`, 0.6.2). Unseen days:
 
 | | Boston | New York | Minneapolis |
 |---|---|---|---|
-| Actual wait, riders reached | 13.759 → 13.750 min (−0.010) | 11.203 → 11.153 (−0.050) | 15.555 → 15.513 (−0.042) |
-| The same on the tune days | −0.007 | −0.045 | −0.050 |
-| Change with each stranded rider as 60 min / 180 min | −0.008 / −0.005 | −0.043 / −0.026 | −0.035 / −0.016 |
-| Missed | 15.04% → 15.06% | 18.47% → 18.56% | 8.10% → 8.16% |
-| Stranded, six days | 3,296 → 3,343 | 48,726 → 52,099 | 5,261 → 5,633 |
-| Scheduled wait, every eligible connection | 12.632 → 12.618 (−0.11%) | 8.790 → 8.770 (−0.23%) | 14.578 → 14.466 (−0.77%) |
+| Actual wait, riders reached | 13.780 → 13.771 min (−0.010) | 11.146 → 11.093 (−0.053) | 15.555 → 15.513 (−0.042) |
+| The same on the tune days | −0.007 | −0.049 | −0.050 |
+| Change with each stranded rider as 60 min / 180 min | −0.008 / −0.005 | −0.046 / −0.030 | −0.035 / −0.016 |
+| Missed | 14.93% → 14.95% | 18.59% → 18.69% | 8.10% → 8.16% |
+| Stranded, six days | 2,511 → 2,558 | 49,253 → 52,511 | 5,261 → 5,633 |
+| Scheduled wait, every eligible connection | 12.653 → 12.639 (−0.11%) | 8.738 → 8.718 (−0.23%) | 14.578 → 14.466 (−0.77%) |
 
-None meets the [bar](roadmap.md), and each strands more riders. **Correction (0.6.1):** the README gave the change in wait without the rise in missed and stranded riders. The average leaves stranded riders out, so a rider who becomes stranded lowers it. The third row puts them back: at 60 minutes, the cap on scheduled waits, the gain shrinks by 14% to 17%; at 180, what the search for actual waits charges, by 48% to 62%. The commands are in the [README](../README.md#reproduce-held-out-evaluation).
+None meets the [bar](roadmap.md), and each strands more riders. **Correction (0.6.2):** up to 0.6.1 ROTR ignored New York transfer rules that name a station and lost the direction of trains without a timetable trip, so about half of the subway station connections were missing. The Boston and New York columns are from 0.6.2; in 0.6.1 New York read 11.203 → 11.153 (−0.050) and Boston 13.759 → 13.750. The earlier Boston tables on this page were not run again with 0.6.2 and may have moved a little. **Correction (0.6.1):** the README gave the change in wait without the rise in missed and stranded riders. The average leaves stranded riders out, so a rider who becomes stranded lowers it. The third row puts them back: at 60 minutes, the cap on scheduled waits, the gain shrinks by 13% to 17%; at 180, what the search for actual waits charges, by 43% to 62%. The commands are in the [README](../README.md#reproduce-held-out-evaluation).
 
 **Why the New York and Minneapolis figures changed in 0.6.1.** Up to 0.6.0 the README gave results of 0.4.0: actual wait −0.056 min in New York and −0.086 in Minneapolis. That version had no hub tier. Since 0.5.0 `-street` alone leaves hub transfers out in those two cities, so later versions could not repeat them; the table above scores all transfers. In Minneapolis the larger set halves the gain. Also, `rotr feed` wrote the joined New York bus timetable in a different row order each time, and the 0.4.0 result depends a little on that order (−0.049 instead of −0.056 with another order). The order is now fixed.
 

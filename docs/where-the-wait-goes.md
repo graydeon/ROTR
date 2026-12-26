@@ -171,8 +171,8 @@ The same split per connection, every connection the same, because rider estimate
 | | Times | Floor | Headway | Timing | Delay | Wait | Scheduled wait, every connection: headway + timing |
 |---|---|---|---|---|---|---|---|
 | Minneapolis | predicted | 2.20 | 9.13 | 5.98 | 0.39 | 15.50 | 8.57 + 6.02 |
-| Boston | measured | 1.92 | 9.92 | 2.83 | 0.86 | 13.61 | 9.52 + 3.11 |
-| New York | predicted | 2.23 | 7.59 | 2.29 | 1.12 | 10.99 | 6.80 + 1.99 |
+| Boston | measured | 1.92 | 9.94 | 2.84 | 0.86 | 13.64 | 9.54 + 3.11 |
+| New York | predicted | 2.30 | 7.54 | 2.28 | 1.12 | 10.94 | 6.75 + 1.99 |
 
 **The cities are not like for like.** Boston's times are recorded and only 38% of its connections have them, mostly at stations; the other two come from live feeds. Boston and New York mark stations, Minneapolis does not. The walks come from different sources. The timing part is each pair alone in every city, and was not searched jointly in Boston or New York.
 

@@ -1,0 +1,10 @@
+The MIT licence in LICENSE covers ROTR's code and documentation.
+
+The data files under tests/fixture/ and internal/wait/testdata/ are not under it. They are small
+extracts of public transit data, kept for the tests, and stay under their publishers' terms:
+
+- Boston: MBTA and MassDOT. https://www.mbta.com/developers
+- Minneapolis: Metro Transit, a service of the Metropolitan Council. The metadata record and
+  disclaimer are beside the files (metro-transit-gtfs-metadata.html).
+
+No agency endorses ROTR.
